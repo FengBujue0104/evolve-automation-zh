@@ -6,8 +6,8 @@
 
 安装和自动更新都走 `https://scripts.fengbujue.com/`（Cloudflare Worker 镜像，国内比 GitHub raw 更容易打开）。脚本头里的 `@updateURL` / `@downloadURL` 也指向这里。
 
-- **Evolve 自动化（简体中文版）** `3.3.1.152-zh.12`：[安装脚本](https://scripts.fengbujue.com/evolve_automation_zh.user.js)（[更新检查](https://scripts.fengbujue.com/evolve_automation_zh.meta.js)）
-- **尖塔机甲工具箱** `1.6.2`：[安装脚本](https://scripts.fengbujue.com/spire-mech-kit.user.js)（[更新检查](https://scripts.fengbujue.com/spire-mech-kit.meta.js)）
+- **Evolve 自动化（简体中文版）** `3.3.1.152-zh.13`：[安装脚本](https://scripts.fengbujue.com/evolve_automation_zh.user.js)（[更新检查](https://scripts.fengbujue.com/evolve_automation_zh.meta.js)）
+- **尖塔机甲工具箱** `1.7.0`：[安装脚本](https://scripts.fengbujue.com/spire-mech-kit.user.js)（[更新检查](https://scripts.fengbujue.com/spire-mech-kit.meta.js)）
 - **尖塔灵魂石工具箱** `1.2.3`：[安装脚本](https://scripts.fengbujue.com/soul-gem-kit.user.js)（[更新检查](https://scripts.fengbujue.com/soul-gem-kit.meta.js)）
 - **禁食工具箱** `1.0.2`：[安装脚本](https://scripts.fengbujue.com/fasting-kit.user.js)（[更新检查](https://scripts.fengbujue.com/fasting-kit.meta.js)）
 
@@ -24,6 +24,14 @@ GitHub raw 备份：[主脚本](https://raw.githubusercontent.com/FengBujue0104/
 ## 说明
 
 中文主脚本基于 [Vollch/Evolve-Automation](https://github.com/Vollch/Evolve-Automation) 3.3.1.152，界面汉化并统一了外观。设置键和导入导出格式与原版兼容，已有设置可以照常导入。zh.12、机甲 1.6.2、灵魂石 1.2.3、禁食 1.0.2 只在脚本头增加了 `evolve.fengbujue.com` 的匹配，功能和上一版相同。
+
+### zh.13 / 机甲 1.7.0 更新（2026-12-03）
+
+- **仙女座船员上限**（舰队设置）：民用船员总需求超过人口 40%（可调）时不再新建带民用船员的舰船，超出的货船/超级货船等经济船按建筑优先级关停；战舰只停建不关停。
+- **智能科学家**（岗位设置）：知识上限已够当前可研究科技（×1.1 余量）或知识已满时逐步减少科学家，不够时补满。
+- **智能拾荒者**（岗位设置）：伐木工/石工/水晶矿工/拾荒者按边际收益分配；拾荒者按全局产量加成计价，不再被权重 0 排除。
+- **自动破知识墙**（政体设置）：可研究的重要科技卡在知识上限超过 60 秒时，按游戏公式判断临时切换技术官僚主义（知识花费 -8%）和/或改任教育家总督能否够到，能就执行，研究完再恢复政体/总督。
+- **机甲工具箱 1.7.0**：尖塔解锁即接管四件套建造（不再要求先有机甲实验室/机甲舱），机甲舱解锁后至少自动造 1 座；补给上限付不起机甲舱/泰坦时优先扩补给；补给上限或机库放不下泰坦时自动改造小一号机甲（面板「不够泰坦时降级」「最少机甲舱」）。
 
 这版会直接屏蔽锅巴汉化加在页面右侧的客服、加群和公众号浮窗。设置里的「通用 → 附加界面」有一个默认关闭的「隐藏底栏」开关，打开后会藏掉页面底部的 Evolve 作者和外链栏，并让游戏画面填满原来底栏占据的空间。zh.9 起把灵魂石工具箱、zh.10 起把禁食工具箱从主脚本的绿点美化样式里排除，避免开关错位。
 

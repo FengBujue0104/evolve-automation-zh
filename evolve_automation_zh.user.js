@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Evolve 自动化（简体中文版）
 // @namespace    evolve-automation-zh
-// @version      3.3.1.152-zh.12
-// @description  Vollch Evolve-Automation 的简体中文版：界面汉化、游戏外观统一、主界面圆点开关、微软雅黑字体。逻辑与上游一致，设置可互相导入。
+// @version      3.3.1.152-zh.13
+// @description  Vollch Evolve-Automation 的简体中文版：界面汉化、游戏外观统一、主界面圆点开关、微软雅黑字体。zh.13 起修复仙女座船员上限、科学家/拾荒者分配、知识墙临时换政体与总督；设置可互相导入。
 // @author       Fafnir
 // @author       TMVictor
 // @author       Vollch
@@ -2995,6 +2995,20 @@
           () => true,
           (building) => building.count >= building.autoMax,
           () => "Maximum amount reached",
+          () => 0
+      ],[
+          () => settings.fleetCrewLimit,
+          (building) => {
+              let civ = getShipCivCrew(building);
+              if (civ > 0) {
+                  let limit = getCrewLimit();
+                  let demand = getTotalCrewDemand();
+                  if (demand + civ > limit) {
+                      return {demand: demand, limit: limit};
+                  }
+              }
+          },
+          (v) => `船员已达上限（舰船需船员 ${v.demand} / 上限 ${v.limit}，人口的 ${settings.fleetCrewMaxPercent}%）`,
           () => 0
       ],[
           () => true,
@@ -7520,6 +7534,14 @@
             govFinal: GovernmentManager.Types.technocracy.id,
             govSpace: GovernmentManager.Types.corpocracy.id,
             govGovernor: "none",
+            // [zh.13] 知识墙
+            govKnowledgeWall: true,
+            govWallTechnocracy: true,
+            govWallGovernor: true,
+            govWallRestore: true,
+            govWallDelay: 60,
+            govWallMaxFires: 4,
+            govWallPlasmidReserve: 0,
         }
 
         applySettings(def, reset);
@@ -7726,6 +7748,11 @@
             jobRaiderWeighting: 20,
             jobForagerWeighting: 50,
             jobDisableMiners: true,
+            // [zh.13]
+            jobSmartScientists: true,
+            jobKnowledgeMargin: 1.1,
+            jobSmartScavenger: true,
+            jobScavengerValue: 0.5,
         }
 
         for (let i = 0; i < JobManager.priorityList.length; i++) {
@@ -8063,6 +8090,9 @@
             fleetAlien2Knowledge: 8000000,
             fleetAlien2Loses: "none",
             fleetChthonianLoses: "low",
+            // [zh.13] 仙女座民用船员上限
+            fleetCrewLimit: true,
+            fleetCrewMaxPercent: 40,
 
             // Default combat ship
             fleet_outer_class: 'destroyer',
@@ -8845,9 +8875,402 @@
         }
     }
 
+    // ======================= [zh.13] helpers =======================
+    // --- 仙女座民用船员 ---
+    function getShipCivCrew(building) {
+        if (!building || !building.is || !building.is.ship || building._tab !== "galaxy") {
+            return 0;
+        }
+        try {
+            return Number(building.definition?.ship?.civ?.()) || 0;
+        } catch (e) {
+            return 0;
+        }
+    }
+    function getShipMilCrew(building) {
+        try {
+            return Number(building.definition?.ship?.mil?.()) || 0;
+        } catch (e) {
+            return 0;
+        }
+    }
+    // 只有不带军事船员的舰船（货船、超级货船、钋矿船等经济船）会被船员上限关停；战舰只限制新建，不关停，以免海盗压制失效
+    function isEconomicCrewShip(building) {
+        return getShipCivCrew(building) > 0 && getShipMilCrew(building) <= 0;
+    }
+    function getCrewShipList() {
+        return Object.values(buildings).filter(b => b.is && b.is.ship && b._tab === "galaxy");
+    }
+    function getCrewLimit() {
+        let pct = Math.max(0, Number(settings.fleetCrewMaxPercent) || 0);
+        return Math.floor((resources.Population.currentQuantity || 0) * pct / 100);
+    }
+    function getTotalCrewDemand() {
+        return getCrewShipList().reduce((sum, b) => sum + (b.count || 0) * getShipCivCrew(b), 0);
+    }
+
+    // --- 科学家按知识需求 ---
+    function getKnowledgeDemand() {
+        let need = state.knowledgeRequiredByTechs || 0;
+        let gift = document.getElementById("tech-xeno_gift");
+        if (gift && gift.closest("#tech")) {
+            need = Math.max(need, settings.fleetAlienGiftKnowledge);
+        }
+        if (settings.autoFleet && buildings.Alien2Mission.isUnlocked()) {
+            need = Math.max(need, settings.fleetAlien2Knowledge);
+        }
+        return need;
+    }
+    function getScientistDemandMax(job) {
+        let need = getKnowledgeDemand();
+        let cap = resources.Knowledge.maxQuantity;
+        if (cap < need) {
+            return Number.MAX_SAFE_INTEGER; // 知识墙：科学家全上（science 5 起每名科学家 +12% 图书馆上限）
+        }
+        if (resources.Knowledge.storageRatio < 0.98) {
+            return Number.MAX_SAFE_INTEGER; // 还在攒知识，产量有用
+        }
+        let margin = Math.max(1, Number(settings.jobKnowledgeMargin) || 1.1);
+        // science < 5 时科学家不影响知识上限，满了就可以减；science>=5 时保留余量防止上限跌破需求
+        if (!haveTech("science", 5) || cap >= need * margin) {
+            return Math.max(0, job.count - Math.max(1, Math.ceil(job.count * 0.05)));
+        }
+        return job.count;
+    }
+
+    // --- 拾荒者 / 伐木 / 石工 / 水晶 边际收益 ---
+    function getGrossProduction(res) {
+        let total = 0, cur = 0, open = false;
+        for (let [label, value] of Object.entries(game.breakdown?.p?.[res._id] ?? {})) {
+            value = String(value);
+            if (value.indexOf("%") === -1) {
+                if (open) {
+                    total += Math.max(0, cur);
+                }
+                cur = parseFloat(value) || 0;
+                open = true;
+            } else if (open) {
+                cur *= 1 + (parseFloat(value) || 0) / 100;
+            }
+        }
+        if (open) {
+            total += Math.max(0, cur);
+        }
+        return total * (state.globalProductionModifier || 1);
+    }
+    function getResImportance(res) {
+        if (!res || !res.isUnlocked()) {
+            return 0;
+        }
+        if (res.isDemanded()) {
+            return 2;
+        }
+        return res.storageRatio < 0.99 ? 1 : 0;
+    }
+    function getSplitValueModel(splitJobs) {
+        const jobRes = (job) =>
+            job === jobs.Lumberjack ? [[resources.Lumber, game.global.race['evil'] ? "job_reclaimer" : "job_lumberjack"]] :
+            job === jobs.QuarryWorker ? [[resources.Stone, "workers"], [resources.Aluminium, "workers"], [resources.Chrysotile, "workers"]] :
+            job === jobs.CrystalMiner ? [[resources.Crystal, "job_crystal_miner"]] : [];
+        let cache = new Map();
+        for (let s of splitJobs) {
+            if (s.job === jobs.Scavenger) {
+                continue;
+            }
+            let count = s.job.count || 0;
+            let list = [];
+            for (let [res, label] of jobRes(s.job)) {
+                let imp = getResImportance(res);
+                if (imp <= 0) {
+                    continue;
+                }
+                let prod = 0;
+                try { prod = res.getProduction(label); } catch (e) { prod = 0; }
+                let p = count > 0 && prod > 0 ? prod / count : 0;
+                let other = Math.max(0, getGrossProduction(res) - prod);
+                list.push({imp, p, other});
+            }
+            cache.set(s.index, list);
+        }
+        // 拾荒者：每人全局产量 +b%
+        let scavCount = jobs.Scavenger.count || 0;
+        let scavLabel = game.global.civic?.scavenger?.name;
+        let bonus = parseFloat(game.breakdown?.p?.Global?.[scavLabel]) || 0;
+        let b = scavCount > 0 && bonus > 0 ? bonus / scavCount : 0;
+        if (!(b > 0)) {
+            try { b = Number(game.traits?.scavenger?.vars?.()[0]) || 0.12; } catch (e) { b = 0.12; }
+        }
+        let otherBonus = Math.max(0, bonus - b * scavCount);
+        let imps = 0;
+        for (let res of Object.values(resources)) {
+            try {
+                if (res.hasStorage() && !res.isCraftable()) {
+                    imps += getResImportance(res);
+                }
+            } catch (e) {}
+        }
+        let scavImp = imps * Math.max(0, Number(settings.jobScavengerValue) || 0);
+
+        return (s, n) => {
+            if (s.job === jobs.Scavenger) {
+                return scavImp * b / (100 + otherBonus + b * (n + 1));
+            }
+            let best = 0;
+            for (let r of cache.get(s.index) ?? []) {
+                let v = r.p > 0 ? r.imp * r.p / (r.p * (n + 1) + r.other) : r.imp / (n + 1);
+                best = Math.max(best, v);
+            }
+            return best;
+        };
+    }
+
+    // --- 知识墙：临时技术官僚主义 / 教育家 ---
+    const KW_STORAGE = "evolve_zh_knowledge_wall";
+    const KW_TECHNO = 0.92; // civics.js govEffect.technocracy()[0] = 8 → 知识花费 ×0.92
+    var KnowledgeWall = {
+        data: null,
+        wallSince: 0,
+        status: "",
+        runId() {
+            return `${game.global.stats?.reset ?? 0}|${game.global.race.species}`;
+        },
+        load() {
+            if (this.data && this.data.run === this.runId()) {
+                return this.data;
+            }
+            let d = null;
+            try { d = JSON.parse(localStorage.getItem(KW_STORAGE) || "null"); } catch (e) { d = null; }
+            if (!d || d.run !== this.runId()) {
+                d = {run: this.runId(), gov: null, gvr: null, fires: 0};
+            }
+            this.data = d;
+            return d;
+        },
+        save() {
+            try { localStorage.setItem(KW_STORAGE, JSON.stringify(this.data)); } catch (e) {}
+        },
+    };
+    function kwLog(text) {
+        GameLog.logSuccess("special", text, ['events', 'major_events']);
+    }
+    function kwFireCost(extra) {
+        let f = (game.global.race.governor?.f ?? 0) + (extra ?? 0);
+        return ((10 + f) ** 2) - 50;
+    }
+    function kwPlasmids() {
+        let res = game.global.race.universe === 'antimatter' ? 'AntiPlasmid' : 'Plasmid';
+        return game.global.prestige?.[res]?.count ?? 0;
+    }
+    function kwCapPart(key) {
+        return parseFloat(game.breakdown?.c?.Knowledge?.[game.loc(key)]) || 0;
+    }
+    function kwGovernorCapFactors(bg) {
+        // main.js / actions.js：teacher +6%（大学、图书馆），athleticism -4%/-3%（体育明星），muckraker 图书馆 +12%（媒体人）
+        let g3 = (game.global.genes?.governor ?? 0) >= 3;
+        let uni = 1, lib = 1;
+        if (bg === "educator") { uni *= 1.06; lib *= 1.06; }
+        if (bg === "sports") { let a = g3 ? 3 : 4; uni *= 1 - a / 100; lib *= 1 - a / 100; }
+        if (bg === "media") { lib *= 1.12; }
+        return [uni, lib];
+    }
+    function kwTechAvailable(id) {
+        let el = id ? document.getElementById(id) : null;
+        return !!(el && el.closest("#tech"));
+    }
+    function kwFindWall(factor) {
+        let cap = resources.Knowledge.maxQuantity;
+        let best = null;
+        for (let tech of state.unlockedTechs) {
+            let k = (tech.cost?.Knowledge ?? 0) * (factor ?? 1);
+            if (k > cap && (!best || k < best.k)) {
+                best = {tech, k};
+            }
+        }
+        return best;
+    }
+    function kwEduCap(fromBg, toBg) {
+        let [uF, lF] = kwGovernorCapFactors(fromBg);
+        let [uT, lT] = kwGovernorCapFactors(toBg);
+        let uni = kwCapPart('city_university'), lib = kwCapPart('city_library');
+        return resources.Knowledge.maxQuantity + uni * (uT / uF - 1) + lib * (lT / lF - 1);
+    }
+    function kwStartGovernorSwap(d, target, tech) {
+        let office = getVueById("govOffice");
+        if (!office || typeof office.fire !== "function") {
+            return false;
+        }
+        let tasks = Object.assign({}, game.global.race.governor?.tasks ?? {});
+        let orig = d.gvr?.orig ?? getGovernor();
+        d.gvr = {orig: orig, target: target, tasks: tasks, tech: tech, phase: "appoint"};
+        d.fires++;
+        KnowledgeWall.save();
+        office.fire();
+        return true;
+    }
+
+    function autoKnowledgeWall() {
+        let out = {holdGov: false, holdGovernor: false};
+        if (!game.global.race || !state.unlockedTechs) {
+            return out;
+        }
+        let d = KnowledgeWall.load();
+        let curGov = GovernmentManager.currentGovernment();
+        let curBg = getGovernor();
+        let cap = resources.Knowledge.maxQuantity;
+
+        // 1. 正在进行的总督更换（解雇 → 任命 → 恢复任务）
+        if (d.gvr && d.gvr.phase) {
+            out.holdGovernor = true;
+            if (d.gvr.phase === "appoint") {
+                if (curBg !== "none") {
+                    d.gvr.phase = "tasks";
+                } else {
+                    let cands = game.global.race.governor?.candidates ?? [];
+                    let idx = cands.findIndex(c => c.bg === d.gvr.target);
+                    let vue = getVueById("candidates");
+                    if (idx !== -1 && vue && typeof vue.appoint === "function") {
+                        vue.appoint(idx);
+                        d.gvr.phase = "tasks";
+                        kwLog(`知识墙：已任命总督「${game.loc('governor_' + d.gvr.target)}」`);
+                    } else if (cands.length > 0 && idx === -1) {
+                        d.gvr = null; // 候选里没有目标（不应发生：10 名候选覆盖全部 10 种背景）
+                        out.holdGovernor = false;
+                    }
+                }
+                KnowledgeWall.save();
+                return out;
+            }
+            if (d.gvr.phase === "tasks") {
+                let office = getVueById("govOffice");
+                if (curBg !== "none" && office && typeof office.setTask === "function") {
+                    for (let [key, task] of Object.entries(d.gvr.tasks ?? {})) {
+                        let n = Number(String(key).replace(/^t/, ""));
+                        if (task && task !== "none" && Number.isFinite(n) && game.global.race.governor?.tasks?.[key] !== task) {
+                            try { office.setTask(task, n); } catch (e) {}
+                        }
+                    }
+                    let restored = d.gvr.target === d.gvr.orig;
+                    d.gvr.phase = null;
+                    if (restored) {
+                        d.gvr = null;
+                    }
+                    KnowledgeWall.save();
+                }
+                return out;
+            }
+        }
+
+        if (!settings.govKnowledgeWall) {
+            if (d.gov) { d.gov = null; KnowledgeWall.save(); }
+            KnowledgeWall.status = "已关闭";
+            return out;
+        }
+
+        // 2. 维持已生效的临时政体
+        if (d.gov) {
+            let needTechno = curGov === "technocracy" && kwFindWall(1 / KW_TECHNO) !== null;
+            if (kwTechAvailable(d.gov.tech) || needTechno) {
+                out.holdGov = true;
+            } else {
+                kwLog(`知识墙已通过，不再锁定技术官僚主义；换政体冷却结束后自动政体会切回设置的政体`);
+                d.gov = null;
+                KnowledgeWall.save();
+            }
+        }
+        // 3. 维持 / 换回总督
+        if (d.gvr && !d.gvr.phase && d.gvr.target === "educator") {
+            let stillNeeded = kwTechAvailable(d.gvr.tech) || (curBg === "educator" && (() => {
+                let capNoEdu = kwEduCap("educator", d.gvr.orig);
+                return state.unlockedTechs.some(t => (t.cost?.Knowledge ?? 0) > capNoEdu);
+            })());
+            if (stillNeeded) {
+                out.holdGovernor = true;
+            } else if (settings.govWallRestore && d.gvr.orig && d.gvr.orig !== "none" && d.gvr.orig !== "educator"
+                       && curBg === "educator" && d.fires < settings.govWallMaxFires
+                       && kwPlasmids() - kwFireCost() >= settings.govWallPlasmidReserve) {
+                out.holdGovernor = true;
+                let fireCost = kwFireCost();
+                if (kwStartGovernorSwap(d, d.gvr.orig, null)) {
+                    kwLog(`知识墙已通过，解雇教育家（花费 ${fireCost} 质粒），换回「${game.loc('governor_' + d.gvr.orig)}」`);
+                }
+                return out;
+            } else {
+                d.gvr = null;
+                KnowledgeWall.save();
+            }
+        }
+
+        // 4. 检测新的知识墙
+        let wall = kwFindWall(1);
+        let now = Date.now();
+        if (!wall) {
+            KnowledgeWall.wallSince = 0;
+            KnowledgeWall.status = "无知识墙";
+            return out;
+        }
+        if (!KnowledgeWall.wallSince) {
+            KnowledgeWall.wallSince = now;
+        }
+        if (d.gov || d.gvr) {
+            return out; // 已经用过手段，等待
+        }
+        if (now - KnowledgeWall.wallSince < Math.max(0, Number(settings.govWallDelay) || 0) * 1000) {
+            return out;
+        }
+        let need = wall.k;
+        let canGov = settings.govWallTechnocracy && curGov !== "technocracy" && !game.global.race['warlord']
+                     && GovernmentManager.Types.technocracy.isUnlocked() && GovernmentManager.isEnabled();
+        let costTechno = Math.round(need * KW_TECHNO);
+        let restoreCost = settings.govWallRestore && curBg !== "none" ? kwFireCost(1) : 0;
+        let firesNeeded = restoreCost > 0 ? 2 : 1;
+        let canGvr = settings.govWallGovernor && haveTech("governor") && curBg !== "none" && curBg !== "educator"
+                     && d.fires + firesNeeded <= settings.govWallMaxFires
+                     && kwPlasmids() - kwFireCost() - restoreCost >= settings.govWallPlasmidReserve
+                     && !!getVueById("govOffice");
+        let capEdu = curBg !== "none" ? kwEduCap(curBg, "educator") : cap;
+
+        let plan = null;
+        if (canGov && costTechno <= cap) {
+            plan = {gov: true};
+        } else if (canGvr && need <= capEdu) {
+            plan = {gvr: true};
+        } else if (canGov && canGvr && costTechno <= capEdu) {
+            plan = {gov: true, gvr: true};
+        }
+        if (!plan) {
+            KnowledgeWall.status = `知识墙「${wall.tech.title}」需 ${Math.round(need)} > 上限 ${Math.round(cap)}，临时换政体/总督也够不到，不处理`;
+            return out;
+        }
+        if (plan.gov) {
+            d.gov = {orig: curGov, tech: wall.tech._vueBinding};
+            KnowledgeWall.save();
+            GovernmentManager.setGovernment("technocracy");
+            out.holdGov = true;
+            kwLog(`知识墙：「${wall.tech.title}」需知识 ${Math.round(need)}，上限 ${Math.round(cap)}；临时切换技术官僚主义（花费降至 ${costTechno}）`);
+        }
+        if (plan.gvr) {
+            out.holdGovernor = true;
+            let cost = kwFireCost();
+            if (kwStartGovernorSwap(d, "educator", wall.tech._vueBinding)) {
+                kwLog(`知识墙：「${wall.tech.title}」需知识 ${Math.round(need)}，上限 ${Math.round(cap)}；解雇总督（花费 ${cost} 质粒）改任教育家，预计上限 ${Math.round(capEdu)}`);
+            }
+        }
+        return out;
+    }
+    // ===================== [zh.13] helpers end =====================
+
+
     function autoGovernment() {
+        // [zh.13] knowledge wall manager may temporarily hold government/governor
+        let kw = {holdGov: false, holdGovernor: false};
+        try {
+            kw = autoKnowledgeWall();
+        } catch (e) {
+            console.warn("[zh.13] knowledge wall", e);
+        }
+
         // Change government
-        if (GovernmentManager.isEnabled()) {
+        if (GovernmentManager.isEnabled() && !kw.holdGov) {
             if (settings.govSpace !== "none" && haveTech("q_factory") && GovernmentManager.Types[settings.govSpace].isUnlocked()) {
                 GovernmentManager.setGovernment(settings.govSpace);
             } else if (settings.govFinal !== "none" && GovernmentManager.Types[settings.govFinal].isUnlocked()) {
@@ -8858,7 +9281,7 @@
         }
 
         // Appoint governor
-        if (haveTech("governor") && settings.govGovernor !== "none" && getGovernor() === "none") {
+        if (!kw.holdGovernor && haveTech("governor") && settings.govGovernor !== "none" && getGovernor() === "none") {
             let candidates = game.global.race.governor?.candidates ?? [];
             for (let i = 0; i < candidates.length; i++) {
                 if (candidates[i].bg === settings.govGovernor) {
@@ -9621,7 +10044,9 @@
                     if (job === jobs.Scientist) {
                         if (jobMax[j] === undefined) {
                             jobMax[j] = Number.MAX_SAFE_INTEGER;
-                            if (game.global.race.universe !== 'magic' && resources.Knowledge.isCapped() && !game.global.race['intelligent'] && !haveTech("science", 5) && !haveTech("genetics", 5)) {
+                            if (settings.jobSmartScientists && game.global.race.universe !== 'magic' && !game.global.race['intelligent'] && !game.global.race['witch_hunter']) {
+                                jobMax[j] = getScientistDemandMax(job);
+                            } else if (game.global.race.universe !== 'magic' && resources.Knowledge.isCapped() && !game.global.race['intelligent'] && !haveTech("science", 5) && !haveTech("genetics", 5)) {
                                 jobsToAssign = 0;
                             }
                             if (game.global.race['witch_hunter']) {
@@ -9725,6 +10150,14 @@
         if (scavengerIndex !== -1 && settings.jobScavengerWeighting > 0) splitJobs.push({index: scavengerIndex, job: jobs.Scavenger, weighting: settings.jobScavengerWeighting});
         if (foragerIndex !== -1 && settings.jobForagerWeighting > 0) splitJobs.push({index: foragerIndex, job: jobs.Forager, weighting: settings.jobForagerWeighting});
 
+        // [zh.13] 拾荒者/伐木/石工/水晶按边际收益分配
+        let smartSplitIdx = [lumberjackIndex, quarryWorkerIndex, crystalMinerIndex, scavengerIndex];
+        let smartSplit = !craftOnly && settings.jobSmartScavenger && scavengerIndex !== -1 && jobs.Scavenger.isManaged()
+            && splitJobs.every(s => smartSplitIdx.includes(s.index) && (s.job === jobs.Lumberjack || s.job === jobs.QuarryWorker || s.job === jobs.CrystalMiner || s.job === jobs.Scavenger));
+        if (smartSplit && !splitJobs.find(s => s.index === scavengerIndex)) {
+            splitJobs.push({index: scavengerIndex, job: jobs.Scavenger, weighting: 1});
+        }
+
         // Balance lumberjacks, quarry workers, crystal miners and scavengers if they are unlocked
         if (splitJobs.length > 0) {
             // Reduce jobs required down to minimum and add them to the available employee pool so that we can split them according to weightings
@@ -9759,7 +10192,7 @@
             let splitSorter = (a, b) => (((requiredWorkers[a.index] + (requiredServants[a.index] * servantMod)) / a.weighting)
                                        - ((requiredWorkers[b.index] + (requiredServants[b.index] * servantMod)) / b.weighting))
                                        || a.index - b.index;
-            for (let b = 0; b < 3 && (availableWorkers > 0 || availableServants > 0); b++) {
+            for (let b = 0; b < (smartSplit ? 2 : 3) && (availableWorkers > 0 || availableServants > 0); b++) {
                 let remainingJobs = splitJobs.slice();
                 while ((availableWorkers + availableServants) > 0 && remainingJobs.length > 0) {
                     let jobDetails = remainingJobs.sort(splitSorter)[0];
@@ -9776,6 +10209,37 @@
                     } else {
                         remainingJobs.shift();
                     }
+                }
+            }
+        }
+
+        if (smartSplit && splitJobs.length > 0 && (availableWorkers > 0 || availableServants > 0)) {
+            let model = getSplitValueModel(splitJobs);
+            let total = (idx) => requiredWorkers[idx] + requiredServants[idx] * servantMod;
+            let guard = 0;
+            while ((availableWorkers > 0 || availableServants > 0) && guard++ < 200000) {
+                let best = null;
+                let bestValue = 0;
+                for (let s of splitJobs) {
+                    let n = total(s.index);
+                    if (jobMax[s.index] !== undefined && n >= jobMax[s.index]) {
+                        continue;
+                    }
+                    let v = model(s, n);
+                    if (v > bestValue) {
+                        best = s;
+                        bestValue = v;
+                    }
+                }
+                if (!best) {
+                    break;
+                }
+                if (availableServants > 0) {
+                    requiredServants[best.index]++;
+                    availableServants--;
+                } else {
+                    requiredWorkers[best.index]++;
+                    availableWorkers--;
                 }
             }
         }
@@ -11665,6 +12129,17 @@
         let manageTransport = buildings.LakeTransport.isSmartManaged() && buildings.LakeBireme.isSmartManaged();
         let manageSpire = buildings.SpirePort.isSmartManaged() && buildings.SpireBaseCamp.isSmartManaged();
 
+        // [zh.13] 仙女座民用船员预算：超过人口比例上限的舰船按优先级从低到高关停，释放船员回到默认岗位
+        let crewBudget = Number.MAX_SAFE_INTEGER;
+        if (settings.fleetCrewLimit) {
+            crewBudget = getCrewLimit();
+            for (let ship of getCrewShipList()) {
+                if (!buildingList.includes(ship) || !isEconomicCrewShip(ship)) {
+                    crewBudget -= ship.stateOnCount * getShipCivCrew(ship);
+                }
+            }
+        }
+
         // Start assigning buildings from the top of our priority list to the bottom
         for (let i = 0; i < buildingList.length; i++) {
             let building = buildingList[i];
@@ -12047,12 +12522,25 @@
                 }
             }
 
+            // [zh.13] crew limit
+            let crewPerShip = settings.fleetCrewLimit && isEconomicCrewShip(building) ? getShipCivCrew(building) : 0;
+            if (crewPerShip > 0) {
+                let crewAllowed = Math.max(0, Math.floor(crewBudget / crewPerShip));
+                if (maxStateOn > crewAllowed) {
+                    maxStateOn = crewAllowed;
+                    building.extraDescription = `船员上限：最多开启 ${crewAllowed} 艘<br>${building.extraDescription}`;
+                }
+            }
+
             // If this is a power producing structure then only turn off one at a time!
             if (building.powered < 0) {
                 maxStateOn = Math.max(maxStateOn, currentStateOn - 1);
             }
 
             maxStateOn = Math.max(0, Math.floor(maxStateOn));
+            if (crewPerShip > 0) {
+                crewBudget -= maxStateOn * crewPerShip;
+            }
 
             // Now when we know how many buildings we need - let's take resources
             for (let k = 0; k < building.consumption.length; k++) {
@@ -16280,6 +16768,15 @@
         let governorsOptions = [{val: "none", label: "None", hint: "Do not select governor"}, ...governors.map(id => ({val: id, label: game.loc(`governor_${id}`), hint: game.loc(`governor_${id}_desc`)}))];
         addSettingsSelect(currentNode, "govGovernor", "Governor", "Chosen governor will be appointed.", governorsOptions);
 
+        addStandardHeading(currentNode, "知识墙（zh.13）");
+        addSettingsToggle(currentNode, "govKnowledgeWall", "自动破知识墙", "当可研究的科技所需知识超过知识上限、且持续一段时间时，若临时切换技术官僚主义（知识花费 -8%）和/或改任教育家总督（大学、图书馆知识上限 +6%）按游戏公式算得出能够到，就自动执行；该科技研究完后恢复。需要开启「自动政体/总督」。");
+        addSettingsToggle(currentNode, "govWallTechnocracy", "允许临时切换技术官僚主义", "政体切换是即时的（游戏开局之外没有无政府期），但之后有约 1000～2250 天的换政体冷却；冷却结束后自动政体会切回你设置的政体。");
+        addSettingsToggle(currentNode, "govWallGovernor", "允许临时改任教育家", "需要解雇现任总督：花费质粒（第 n 次解雇花费 (10+n)²-50，本周目递增）。原总督的 6 个任务会自动恢复。");
+        addSettingsToggle(currentNode, "govWallRestore", "研究完后换回原总督", "开：墙过后再解雇一次教育家、改任原总督（再花一次质粒）。关：保留教育家。");
+        addSettingsNumber(currentNode, "govWallDelay", "知识墙持续多少秒后才处理", "避免刚出现的新科技马上触发；知识类建筑能自己补上的墙通常在这段时间内就消失了");
+        addSettingsNumber(currentNode, "govWallMaxFires", "每周目最多解雇总督次数", "包括换成教育家和换回原总督两次");
+        addSettingsNumber(currentNode, "govWallPlasmidReserve", "解雇后至少保留的质粒", "质粒（反物质宇宙为反质粒）低于此值时不解雇总督");
+
         document.documentElement.scrollTop = document.body.scrollTop = currentScrollPosition;
     }
 
@@ -17171,6 +17668,8 @@
 
     function updateFleetAndromeda(currentNode, secondaryPrefix) {
         addStandardHeading(currentNode, "Andromeda");
+        addSettingsToggle(currentNode, "fleetCrewLimit", "限制仙女座民用船员（zh.13）", "仙女座舰船（侦察舰、护卫舰、货船、超级货船、武装采矿船等）每艘都要从默认岗位抽平民当船员。开启后：船员总需求达到人口的下述比例时不再自动建造这类舰船，并按建筑优先级（列表靠下的先关）关停超出的经济船（货船、超级货船、钋矿船、拾荒船等不带军事船员的船）；战舰只停止新建、不会被关停，以免海盗压制失效。不需要开启自动舰队。");
+        addSettingsNumber(currentNode, "fleetCrewMaxPercent", "船员最多占人口百分比", "默认 40。所有民用船员舰船的总船员需求（含未开启的）超过此比例就不再新建；已开启的经济船超出时会被关停");
         addSettingsToggle(currentNode, "fleetMaxCover", "Maximize protection of prioritized systems", "Adjusts ships distribution to fully supress piracy in prioritized regions. Some potential defense will be wasted, as it will use big ships to cover small holes, when it doesn't have anything fitting better. This option is not required: all your dreadnoughts still will be used even without this option.");
         addSettingsNumber(currentNode, "fleetEmbassyKnowledge", "Minimum knowledge for Embassy", "Building Embassy increases maximum piracy up to 100, script won't Auto Build it until this knowledge cap is reached.");
         addSettingsNumber(currentNode, "fleetAlienGiftKnowledge", "Minimum knowledge for Alien Gift", "Researching Alien Gift increases maximum piracy up to 250, script won't Auto Research it until this knowledge cap is reached.");
@@ -18417,6 +18916,10 @@
         addSettingsNumber(currentNode, "jobRaiderWeighting", "Final Raider Weighting", "AFTER allocating breakpoints this weighting will be used to split weighted jobs");
         addSettingsNumber(currentNode, "jobForagerWeighting", "Final Forager Weighting", "AFTER allocating breakpoints this weighting will be used to split weighted jobs");
         addSettingsToggle(currentNode, "jobDisableMiners", "Disable miners in Andromeda", "Disable Miners and Coal Miners after reaching Andromeda");
+        addSettingsToggle(currentNode, "jobSmartScientists", "科学家按知识需求分配（zh.13）", "知识已满、且知识上限比当前可研究科技的最高知识花费高出下面的余量时，逐步减少科学家（每次约 5%）；上限跌回需求以下时立即恢复全部。智慧特质、魔法宇宙和猎巫不受影响。");
+        addSettingsNumber(currentNode, "jobKnowledgeMargin", "知识上限余量倍数", "知识上限 ≥ 需求 × 此值时才减科学家；在 需求 ~ 需求×此值 之间保持不动，防止来回抖动。默认 1.1");
+        addSettingsToggle(currentNode, "jobSmartScavenger", "拾荒者按边际收益分配（zh.13）", "过完第 1、2 档断点后，剩下的人在伐木工、石工、水晶矿工、拾荒者之间按「多一个人能让产量提升多少」分配：拾荒者每人给全局产量 +约0.12%，伐木/石工/水晶只按其资源未满或被需求时计算收益。开启后上面四个最终权重不再生效（断点仍生效）。");
+        addSettingsNumber(currentNode, "jobScavengerValue", "拾荒者收益系数", "拾荒者的全局加成按「所有未满/被需求的基础资源数 × 此系数」计价。调大会分更多拾荒者，调小会多留伐木/石工。默认 0.5");
 
         currentNode.append(`
           <table style="width:100%">

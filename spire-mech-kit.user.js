@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         尖塔机甲工具箱
 // @namespace    evolve-spire-mech-kit
-// @version      1.6.2
-// @description  通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电。
+// @version      1.7.0
+// @description  通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
 // @match        https://evolve.fengbujue.com/*
@@ -448,7 +448,10 @@
     spireBuildPerTick: 1,         // 每周期最多造 1 座，避免一次掏空补给
     spireMechbayMode: 'auto',     // auto | storage | climb
     spireMechbayReserve: -1,      // ≥0 时固定预留这么多支援给机甲舱；-1=按模式自动
-    autoPurifyResearch: true      // 通关获得鲜血之石后自动研究「增强型空气过滤网」
+    autoPurifyResearch: true,     // 通关获得鲜血之石后自动研究「增强型空气过滤网」
+    // ---- v1.7.0 ----
+    spireMinMechbay: 1,           // 机甲舱解锁后至少要有几座（够放 1 台泰坦；以前为 0 → 不手动造第一座就永远不造）
+    sizeFallback: true            // 补给上限或机库容量不够当前尺寸（泰坦）时，自动改造放得下、付得起的最大尺寸
   };
 
   // ---------- v1.6.0 偏好存储（独立 localStorage 键，不碰主脚本 settings）----------
@@ -471,6 +474,8 @@
     else CFG.autoScrap = true;
     if (typeof raw.autoScrapThreshold === 'number' && isFinite(raw.autoScrapThreshold) && raw.autoScrapThreshold >= 0 && raw.autoScrapThreshold <= 1) CFG.autoScrapThreshold = raw.autoScrapThreshold;
     if (typeof raw.infernalTitans === 'boolean') CFG.infernalTitans = raw.infernalTitans;
+    if (typeof raw.sizeFallback === 'boolean') CFG.sizeFallback = raw.sizeFallback;
+    if (typeof raw.spireMinMechbay === 'number' && isFinite(raw.spireMinMechbay) && raw.spireMinMechbay >= 0) CFG.spireMinMechbay = Math.floor(raw.spireMinMechbay);
     return out;
   }
   function savePrefs(extra) {
@@ -480,7 +485,9 @@
       v: PREFS_VERSION,
       autoScrap: !!CFG.autoScrap,
       autoScrapThreshold: Number(CFG.autoScrapThreshold) || 0.5,
-      infernalTitans: !!CFG.infernalTitans
+      infernalTitans: !!CFG.infernalTitans,
+      sizeFallback: !!CFG.sizeFallback,
+      spireMinMechbay: Math.max(0, Math.floor(Number(CFG.spireMinMechbay) || 0))
     }, extra || {});
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(o)); } catch (e) {}
     return o;
@@ -1200,8 +1207,33 @@
     finally { try { setBlueprintInfernal(keep && infernalUnlocked()); } catch (e) {} }
   }
 
+  // v1.7.0：泰坦 75 万补给 / 25 格（地狱准备≥2 时 20 格）。第 1 层补给上限或机库容量往往不够，
+  // 以前会一直等「够造泰坦」而卡死。改为取放得下、补给上限付得起的最大尺寸。
+  const SIZE_ORDER = ['titan', 'large', 'medium', 'small'];
+  let lastFallbackLog = 0;
+  function effectiveCombatSize() {
+    const base = CFG.regearSize || 'titan';
+    if (!CFG.sizeFallback || base === 'collector') return base;
+    const start = Math.max(0, SIZE_ORDER.indexOf(base));
+    const supMax = supplyMax();
+    const mb = liveMechbay() || {};
+    const bayMax = Number(mb.max) || 0;
+    for (let i = start; i < SIZE_ORDER.length; i++) {
+      const sz = SIZE_ORDER[i];
+      const c = mechCost(sz, false);
+      if (c.c <= supMax && mechSpace(sz) <= bayMax) {
+        if (sz !== base && Date.now() - lastFallbackLog > 60000) {
+          lastFallbackLog = Date.now();
+          log('[尺寸回退] 补给上限 ' + Math.floor(supMax) + ' / 机库 ' + bayMax + ' 不够' + zhSize(base) + '（需补给 ' + mechCost(base, false).c + '、' + mechSpace(base) + ' 格），改造' + zhSize(sz) + '；四件套会优先扩补给');
+        }
+        return sz;
+      }
+    }
+    return base;
+  }
+
   function tryBuildOneTitanBuffered() {
-    const size = CFG.regearSize || 'titan';
+    const size = effectiveCombatSize();
     const titanSp = mechSpace(size);
     const titanSoul = mechCost(size, false).s;
     const out = { scraped: 0, built: false, queued: false, collectorsBuilt: 0, collectorsQueued: 0, action: null };
@@ -1372,7 +1404,7 @@
         const queued = bc.queued || 0;
         log('[换装] ③完成（搜集机）：即时 ' + built + '，入队 ' + queued + (bc.blockedBySoulReserve ? '（灵魂宝石预留拦住）' : '') + '；机库 ' + build.bay + '/' + build.bayMax + '；灵魂宝石 ' + Math.floor(build.soul));
       } else {
-        const size = CFG.regearSize || 'titan';
+        const size = effectiveCombatSize();
         const mech = combatBlueprint(size);
         const set = setBlueprint(mech);
         out.steps.blueprint = { set, mech: { size: mech.size, chassis: mech.chassis, hardpoint: mech.hardpoint.slice(), equip: mech.equip.slice(), infernal: !!mech.infernal } };
@@ -1514,7 +1546,7 @@
     }
 
     // ---- 泰坦补队（带搜集机缓冲；补给近满时不会再造搜集）----
-    const size = CFG.regearSize || 'titan';
+    const size = effectiveCombatSize();
     let plan = topUpPlan(size);
     out.plan = plan;
     if (plan.want <= 0) {
@@ -1711,6 +1743,9 @@
       const climbBays = Math.max(autoBays, Math.ceil(supportMax * 0.25));
       wantBay = Math.max(autoBays, Math.min(climbBays, Math.max(autoBays, Math.floor(supportMax / 3))));
     } else wantBay = autoBays;
+    // v1.7.0：机甲舱解锁后至少 minBays 座（第一座机甲舱以前要手动造）
+    const minBays = state.mechbayUnlocked ? Math.max(0, Math.floor(Number(state.minBays) || 0)) : 0;
+    wantBay = Math.max(wantBay, minBays);
     wantBay = Math.max(0, Math.min(wantBay, supportMax));
     const storageSupport = Math.max(0, supportMax - Math.min(wantBay, Math.max(bayCount, 0)));
     const [idealSup, idealPort, idealCamp] = getBestSupplyRatio(storageSupport, 1e9, 1e9);
@@ -1718,7 +1753,14 @@
     const storageNow = Math.max(0, supportMax - onBay);
     const [onSup, onPort, onCamp] = getBestSupplyRatio(storageNow, portCount, campCount);
     let next = null;
-    const missingBay = wantBay > bayCount;
+    let missingBay = state.mechbayUnlocked === false ? false : wantBay > bayCount;
+    const bayCost = Math.max(0, Number(state.mechbayCost) || 0);
+    const titanSup = Math.max(0, Number(state.titanSupply) || 0);
+    // 已有够放泰坦的最少机甲舱、但补给上限还不够造泰坦：先扩补给（登陆点/营地/净化器），不再加机甲舱
+    if (missingBay && bayCount >= minBays && minBays > 0 && titanSup > 0 && onSup < titanSup) missingBay = false;
+    // 当前补给上限付不起下一座机甲舱：先扩补给
+    const bayBlocked = missingBay && bayCost > 0 && onSup < bayCost;
+    if (bayBlocked) missingBay = false;
     const missingPort = idealPort > portCount;
     const missingCamp = idealCamp > campCount;
     if (missingBay) next = 'mechbay';
@@ -1736,7 +1778,8 @@
         purifier: Math.max(0, Math.floor(Number(state.purifierOn != null ? state.purifierOn : purifierCount) || 0)),
         port: onPort, camp: onCamp, mechbay: onBay
       },
-      targetSupMax: idealSup, currentPlannedSupMax: onSup, next, combatBays, usedBays, autoBays, bayUsed, storageSupport, mode
+      targetSupMax: idealSup, currentPlannedSupMax: onSup, next, combatBays, usedBays, autoBays, bayUsed, storageSupport, mode,
+      minBays, bayBlocked, titanSupply: titanSup
     };
   }
 
@@ -1883,7 +1926,11 @@
       bayUsed: used,
       bayMax: mb.max || 0,
       mechbayMode: CFG.spireMechbayMode || 'auto',
-      mechbayReserve: CFG.spireMechbayReserve
+      mechbayReserve: CFG.spireMechbayReserve,
+      mechbayUnlocked: isBuildingUnlocked('mechbay'),
+      minBays: Math.max(Number(CFG.spireMinMechbay) || 0, CFG.spireMinMechbay > 0 ? Math.ceil(mechSpace(CFG.regearSize || 'titan') / 25) : 0),
+      mechbayCost: (buildingCosts('mechbay') || {}).Supply || 0,
+      titanSupply: (CFG.regearSize && CFG.regearSize !== 'collector') ? mechCost(CFG.regearSize, false).c : mechCost('titan', false).c
     };
   }
   function planFromLive() {
@@ -2104,8 +2151,13 @@
   }
 
   let lastSpireFourLogAt = 0;
+  // v1.7.0：四件套只需要尖塔已解锁（有空气净化器），不再要求机甲实验室已出现
+  function isSpireReady() {
+    const glob = g();
+    return !!(glob && glob.portal && glob.portal.purifier && document.getElementById('portal-purifier'));
+  }
   function spireFourTick(reason) {
-    if (!CFG.autoSpireFour || !isEvolveReady()) return { skipped: 'off' };
+    if (!CFG.autoSpireFour || !isSpireReady()) return { skipped: 'off' };
     const glob = g();
     if (!glob || !glob.portal || !glob.portal.purifier) return { skipped: 'no-spire' };
     suppressVollchSpire(true);
@@ -2173,7 +2225,7 @@
   function refreshSpireFourStatus() {
     const el = document.getElementById('smk-spire-four-status');
     if (!el) return;
-    if (!isEvolveReady()) { el.textContent = '等待游戏…'; return; }
+    if (!isSpireReady()) { el.textContent = '等待尖塔解锁…'; return; }
     const snap = snapshotSpireFour();
     const plan = planSpireFour(snap);
     const puri = purifyStatus();
@@ -2608,7 +2660,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     }
     injectStyle();
     panel = el('div', { id: 'spire-mech-kit' });
-    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.6.0</div>`;
+    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.7.0</div>`;
     statsEl = el('div', { id: 'smk-stats', class: 'smk-stats' });
     panel.appendChild(statsEl);
 
@@ -2696,6 +2748,9 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     row4.appendChild(select('smk-spire-bay-mode', [['auto', '自动'], ['storage', '仓储优先'], ['climb', '爬塔优先']], CFG.spireMechbayMode));
     row4.appendChild(document.createTextNode('固定预留'));
     row4.appendChild(el('input', { id: 'smk-spire-bay-reserve', type: 'number', min: '-1', step: '1', value: String(CFG.spireMechbayReserve), style: { width: '56px' }, title: '预留多少支援给机甲舱；-1 表示按左侧模式自动计算' }));
+    row4.appendChild(document.createTextNode('最少机甲舱'));
+    row4.appendChild(el('input', { id: 'smk-spire-min-bay', type: 'number', min: '0', step: '1', value: String(CFG.spireMinMechbay), style: { width: '48px' }, title: '机甲舱解锁后至少自动造几座（至少够放 1 台泰坦）；0 = 旧行为（没有机甲时不造）' }));
+    row4.appendChild(el('label', { title: '补给上限或机库容量不够造泰坦时，改造放得下、补给上限付得起的最大尺寸（重型/标准/侦察），不再死等；同时四件套优先扩补给上限' }, `<input type="checkbox" id="smk-size-fallback" ${CFG.sizeFallback ? 'checked' : ''}> 不够泰坦时降级`));
     row4.appendChild(el('button', { type: 'button', id: 'smk-spire-four-now', style: { background: '#264', color: '#fff' } }, '立即执行'));
     spireBox.appendChild(row4);
     spireBox.appendChild(el('div', { id: 'smk-spire-four-status', style: { marginTop: '6px', lineHeight: '1.6' } }, ''));
@@ -2863,6 +2918,16 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
       if (CFG.autoSpireFour) { try { applySpirePower(planFromLive()); } catch (e2) {} }
       refreshStats(); refreshSpireFourStatus();
     };
+    document.getElementById('smk-spire-min-bay').onchange = (e) => {
+      const v = Math.max(0, Math.floor(Number(e.target.value) || 0));
+      CFG.spireMinMechbay = v; savePrefs();
+      log('最少机甲舱：' + v);
+      refreshSpireFourStatus();
+    };
+    document.getElementById('smk-size-fallback').onchange = (e) => {
+      CFG.sizeFallback = !!e.target.checked; savePrefs();
+      log('不够泰坦时降级：' + (CFG.sizeFallback ? '开' : '关'));
+    };
     document.getElementById('smk-spire-four-now').onclick = () => {
       syncRegearCfgFromUi();
       const prev = CFG.autoSpireFour;
@@ -2882,7 +2947,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     setAuto(CFG.autoScrap);
     setAutoRegear(CFG.autoRegear);
     setAutoSpireFour(CFG.autoSpireFour);
-    log('尖塔机甲工具箱 v1.6.0 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
+    log('尖塔机甲工具箱 v1.7.0 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
     window.SpireMechKit = {
       CFG, previewScrap, doScrapIds, setBlueprint, buildOrQueue, bestMech, mechPower, ratingOf,
       refreshStats, isWaygateFight, clearMechQueue, listHellMechQueue, runRegearPipeline, buildOne,
@@ -2980,5 +3045,11 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
   if (!boot()) {
     const bootTimer = setInterval(() => { if (boot()) clearInterval(bootTimer); }, 1000);
   }
+  // v1.7.0：机甲实验室出现之前（还没有机甲舱）也接管四件套建造，避免第一座净化器/登陆点/营地/机甲舱要手动造
+  setInterval(() => {
+    try {
+      if (CFG.autoSpireFour && !spireFourTimer && isSpireReady()) setAutoSpireFour(true);
+    } catch (e) {}
+  }, 2000);
   startWatch();
 })();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         尖塔灵魂石工具箱
 // @namespace    evolve-soul-gem-kit
-// @version      1.2.3
+// @version      1.2.4
 // @description  爬塔时临时开启：引诱装置开满、军人船员尽量压到 0，士兵移入地狱多派巡逻，以尽量提高灵魂宝石掉率；可适时建造灵魂宝石三件套（默认关），并可关闭已有掠食者无人机以免抢巡逻掉宝。优先于主脚本的地狱/舰队船员控制，关闭后还原。不干扰绯绯色金转补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
@@ -2202,7 +2202,7 @@
     }
     if (CFG.enabled) CFG.manualOffFloor = null;
     saveCfg();
-    const box = document.getElementById('sgk-enabled');
+    const box = sgkNode('sgk-enabled');
     if (box) box.checked = CFG.enabled;
     if (tickTimer) { clearInterval(tickTimer); tickTimer = 0; }
     if (powerTimer) { clearInterval(powerTimer); powerTimer = 0; }
@@ -2253,6 +2253,9 @@
     const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     if (logEl) logEl.textContent = '[' + t + '] ' + msg + '\n' + logEl.textContent;
     try { console.log('[尖塔灵魂石工具箱]', msg); } catch (e) {}
+  }
+  function sgkNode(id) {
+    return (panel && panel.querySelector('#' + id)) || document.getElementById(id);
   }
   function bindPanelNodes() {
     const root = (panel && panel.isConnected) ? panel : document.getElementById('soul-gem-kit');
@@ -2555,13 +2558,13 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
 
   function syncCfgFromUi() {
     const num = (id, def) => {
-      const n = document.getElementById(id);
+      const n = sgkNode(id);
       if (!n) return def;
       const v = parseInt(n.value, 10);
       return Number.isFinite(v) ? v : def;
     };
     const chk = (id, def) => {
-      const n = document.getElementById(id);
+      const n = sgkNode(id);
       return n ? !!n.checked : def;
     };
     CFG.autoStartClimb = chk('sgk-autostart', CFG.autoStartClimb);
@@ -2653,9 +2656,9 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
     placePanel();
     installCollapse();
 
-    document.getElementById('sgk-enabled').onchange = (e) => { setEnabled(e.target.checked, 'manual'); };
+    sgkNode('sgk-enabled').onchange = (e) => { setEnabled(e.target.checked, 'manual'); };
     ['sgk-autostart', 'sgk-compress', 'sgk-attractor', 'sgk-reserve', 'sgk-home', 'sgk-threat', 'sgk-minsize', 'sgk-trio', 'sgk-gem-reserve', 'sgk-shutdown-drones'].forEach((id) => {
-      const n = document.getElementById(id);
+      const n = sgkNode(id);
       if (!n) return;
       n.onchange = () => {
         const prevShutdown = CFG.shutdownDrones;
@@ -2671,7 +2674,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
         log('参数已更新');
       };
     });
-    document.getElementById('sgk-now').onclick = () => {
+    sgkNode('sgk-now').onclick = () => {
       syncCfgFromUi();
       if (!CFG.enabled) { log('请先启用（临时优先于主脚本）'); return; }
       const r = tick('manual');

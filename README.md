@@ -7,7 +7,7 @@
 安装和自动更新都走 `https://scripts.fengbujue.com/`（Cloudflare Worker 镜像，国内比 GitHub raw 更容易打开）。脚本头里的 `@updateURL` / `@downloadURL` 也指向这里。
 
 - **Evolve 自动化（简体中文版）** `3.3.1.152-zh.14`：[安装脚本](https://scripts.fengbujue.com/evolve_automation_zh.user.js)（[更新检查](https://scripts.fengbujue.com/evolve_automation_zh.meta.js)）
-- **尖塔机甲工具箱** `1.7.0`：[安装脚本](https://scripts.fengbujue.com/spire-mech-kit.user.js)（[更新检查](https://scripts.fengbujue.com/spire-mech-kit.meta.js)）
+- **尖塔机甲工具箱** `1.8.0`：[安装脚本](https://scripts.fengbujue.com/spire-mech-kit.user.js)（[更新检查](https://scripts.fengbujue.com/spire-mech-kit.meta.js)）
 - **尖塔灵魂石工具箱** `1.2.3`：[安装脚本](https://scripts.fengbujue.com/soul-gem-kit.user.js)（[更新检查](https://scripts.fengbujue.com/soul-gem-kit.meta.js)）
 - **禁食工具箱** `1.0.2`：[安装脚本](https://scripts.fengbujue.com/fasting-kit.user.js)（[更新检查](https://scripts.fengbujue.com/fasting-kit.meta.js)）
 
@@ -32,6 +32,11 @@ GitHub raw 备份：[主脚本](https://raw.githubusercontent.com/FengBujue0104/
 - **许愿详情面板**：超自然标签页「小愿望」「大愿望」标题右侧新增「详」按钮，点开常驻面板（与永恒立柱同款）：冷却与剩余天数、脚本自动许的愿、已累计效果、一次性结果、每种愿望的可能结果和概率（当前抽不到的会标灰，已得到的一次性结果标「✕」）、最近 10 次许愿结果（只记录装了脚本之后在本浏览器里点的愿望，新一局自动清空）。
 - **修复：黑暗战神会被自动政府切到公司官僚主义**：战神开局科技里带着 `gov_corp`、`gov_fed`、`gov_soc`、`gov_theo`，脚本只看科技是否解锁，所以选了公司官僚主义就去点；游戏界面其实只允许专制主义、魔法统治（有科技时）和许愿得到的独裁者。现在战神模式下脚本只会尝试这三种，设置里选的政体都不可用时退回专制主义，并且点之前会检查政体窗口里真的有这个按钮。
 - **独裁者政体**：脚本以前把它写死为未解锁。现在许愿获得后会被识别，可在政体下拉里选择；新增默认开启的「保留许愿获得的独裁者政体」，当前是独裁者时自动政府不会把它换掉。
+
+### 机甲 1.8.0 更新（2026-12-08）
+
+- **适配黑暗战神（Warlord）**：战神的「机甲」是恶魔（魔仆/魔鬼/机械巨魔/魔王 = 侦察/标准/重型/泰坦），底盘、武器、属性、造价、机库占位都不同；工具箱内部用逻辑尺寸映射到游戏尺寸，自动选最优底盘/属性/武器（含 9 种吐息/魔像/战斧等战神武器），面板与日志换成恶魔用语。战神的「搜集」是带清道夫属性的魔仆（产量仅 ×0.1），默认不造；要的话勾「搜集机铺满」。
+- **战力公式改为直接移植游戏代码**（含 boss 的抗性/弱点随机修正、全部 42 个 boss × 21 种武器）：实测单 tick 进度与游戏逐位一致；旧版在普通模式下对部分 boss/地形的武器选择和效率估算有偏差（最多约 2 倍）。
 
 ### zh.13 / 机甲 1.7.0 更新（2026-12-03）
 

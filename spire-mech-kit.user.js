@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         尖塔机甲工具箱
 // @namespace    evolve-spire-mech-kit
-// @version      1.7.0
-// @description  通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
+// @version      1.8.0
+// @description  v1.8.0 适配黑暗战神（魔仆/魔鬼/机械巨魔/魔王）并修正战力公式；通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
 // @match        https://evolve.fengbujue.com/*
@@ -90,7 +90,7 @@
 
   // 界面用语（与 g8hh 中文版 / strings.zh-CN 一致）；键名保持英文
   const ZH_SIZE = { small: '侦察', medium: '标准', large: '重型', titan: '泰坦', collector: '搜集' };
-  const ZH_CHASSIS = { wheel: '轮子', tread: '踏板', biped: '双足', quad: '四足', spider: '蜘蛛', hover: '悬浮' };
+  const ZH_CHASSIS = { wheel: '轮子', tread: '踏板', biped: '双足', quad: '四足', spider: '蜘蛛', hover: '悬浮', imp: '小恶魔', flying_imp: '带翼小恶魔', hound: '地狱犬', harpy: '鹰身女妖', barghest: '犬魔', cambion: '堪比翁', minotaur: '弥诺陶洛斯', nightmare: '梦魇怪', rakshasa: '罗刹', golem: '魔像', dragon: '龙', snake: '巨蛇', gorgon: '戈耳工', hydra: '九头怪' };
   const ZH_WEAPON = { laser: '激光', kinetic: '机枪', shotgun: '霰弹', missile: '导弹', flame: '火焰', plasma: '切割', sonic: '音波', tesla: '电能', claws: '利爪', axe: '巨斧', hammer: '战锤', venom: '剧毒獠牙', cold: '寒霜吐息', fire: '烈焰吐息', shock: '雷电吐息', acid: '腐蚀吐息', stone: '岩石魔像', iron: '钢铁魔像', flesh: '血肉魔像', ice: '冰霜魔像', magma: '熔岩魔像' };
   const ZH_EQUIP = { shields: '护盾', sonar: '声纳', grapple: '抓钩', infrared: '红外', flare: '闪光', radiator: '暖气', coolant: '冷却', ablative: '烧蚀', stabilizer: '稳定', seals: '橡胶', jumpjet: '喷气', battery: '电池', target: '瞄准', scavenger: '清道夫', scouter: '斥候', darkvision: '黑暗视觉', echo: '回声定位', thermal: '热视觉', manashield: '法力护盾', cold: '抵抗寒冷', heat: '抵抗高温', athletic: '强健体魄', lucky: '幸运', stoneskin: '石肤' };
   const ZH_TYPE = { sand: '沙漠', swamp: '沼泽', forest: '森林', jungle: '丛林', rocky: '岩石', gravel: '砂石', muddy: '泥沼', grass: '草地', brush: '灌木', concrete: '混凝土' };
@@ -116,13 +116,21 @@
   };
   const ZH_VIA = { 'vue.scrap': '游戏解体', 'live-direct': '直接解体', 'live-splice': '直接移除', 'live-instant': '即时建造', 'live-queue-splice': '加入队列' };
   function zhPick(map, key, fallback) { return (key != null && map[key]) || fallback || key || ''; }
-  function zhSize(v) { return zhPick(ZH_SIZE, v, v); }
+  const ZH_SIZE_W = { minion: '魔仆', fiend: '魔鬼', cyberdemon: '机械巨魔', archfiend: '魔王' };
+  function zhSize(v) {
+    if (ZH_SIZE_W[v]) return ZH_SIZE_W[v];
+    if (isWarlord()) {
+      if (v === 'collector') return '搜集（清道夫魔仆）';
+      if (L2W[v]) return ZH_SIZE_W[L2W[v]];
+    }
+    return zhPick(ZH_SIZE, v, v);
+  }
   function zhChassis(v) { return zhPick(ZH_CHASSIS, v, v); }
   function zhWeapon(v) { return zhPick(ZH_WEAPON, v, v); }
   function zhEquip(eq, size) {
     if (eq === 'special') {
       if (size === 'large' || size === 'cyberdemon') return '电池';
-      if (size === 'titan') return '瞄准';
+      if (size === 'titan' || size === 'archfiend') return '瞄准';
       return '喷气';
     }
     return zhPick(ZH_EQUIP, eq, eq);
@@ -157,68 +165,34 @@
   }
 
 
-  const SmallChassisMod = {
-    wheel:  { sand: 0.9,  swamp: 0.35, forest: 1,    jungle: 0.92, rocky: 0.65, gravel: 1,    muddy: 0.85, grass: 1.3,  brush: 0.9,  concrete: 1.1 },
-    tread:  { sand: 1.15, swamp: 0.55, forest: 1,    jungle: 0.95, rocky: 0.65, gravel: 1.3,  muddy: 0.88, grass: 1,    brush: 1,    concrete: 1 },
-    biped:  { sand: 0.78, swamp: 0.68, forest: 1,    jungle: 0.82, rocky: 0.48, gravel: 1,    muddy: 0.85, grass: 1.25, brush: 0.92, concrete: 1 },
-    quad:   { sand: 0.86, swamp: 0.58, forest: 1.25, jungle: 1,    rocky: 0.95, gravel: 0.9,  muddy: 0.68, grass: 1,    brush: 0.95, concrete: 1 },
-    spider: { sand: 0.75, swamp: 0.9,  forest: 0.82, jungle: 0.77, rocky: 1.25, gravel: 0.86, muddy: 0.92, grass: 1,    brush: 1,    concrete: 1 },
-    hover:  { sand: 1,    swamp: 1.35, forest: 0.65, jungle: 0.55, rocky: 0.82, gravel: 1,    muddy: 1.15, grass: 1,    brush: 0.78, concrete: 1 }
-  };
-  const LargeChassisMod = {
-    wheel:  { sand: 0.85, swamp: 0.18, forest: 1,    jungle: 0.85, rocky: 0.5,  gravel: 0.95, muddy: 0.58, grass: 1.2,  brush: 0.8,  concrete: 1 },
-    tread:  { sand: 1.1,  swamp: 0.4,  forest: 0.95, jungle: 0.9,  rocky: 0.5,  gravel: 1.2,  muddy: 0.72, grass: 1,    brush: 1,    concrete: 1 },
-    biped:  { sand: 0.65, swamp: 0.5,  forest: 0.95, jungle: 0.7,  rocky: 0.4,  gravel: 1,    muddy: 0.7,  grass: 1.2,  brush: 0.85, concrete: 1 },
-    quad:   { sand: 0.75, swamp: 0.42, forest: 1.2,  jungle: 1,    rocky: 0.9,  gravel: 0.8,  muddy: 0.5,  grass: 0.95, brush: 0.9,  concrete: 1 },
-    spider: { sand: 0.65, swamp: 0.78, forest: 0.75, jungle: 0.65, rocky: 1.2,  gravel: 0.75, muddy: 0.82, grass: 1,    brush: 0.95, concrete: 1 },
-    hover:  { sand: 1,    swamp: 1.2,  forest: 0.48, jungle: 0.35, rocky: 0.68, gravel: 1,    muddy: 1.08, grass: 1,    brush: 0.7,  concrete: 1 }
-  };
-  const StatusMod = {
-    freeze: (m) => (!m.equip.includes('radiator') ? 0.25 : 1),
-    hot: (m) => (!m.equip.includes('coolant') ? 0.25 : 1),
-    corrosive: (m) => (!m.equip.includes('ablative') ? (m.equip.includes('shields') ? 0.75 : 0.25) : 1),
-    humid: (m) => (!m.equip.includes('seals') ? 0.75 : 1),
-    windy: (m) => (m.chassis === 'hover' ? 0.5 : 1),
-    hilly: (m) => (m.chassis !== 'spider' ? 0.75 : 1),
-    mountain: (m) => (m.chassis !== 'spider' && !m.equip.includes('grapple') ? (m.equip.includes('flare') ? 0.75 : 0.5) : 1),
-    radioactive: (m) => (!m.equip.includes('shields') ? 0.5 : 1),
-    quake: (m) => (!m.equip.includes('stabilizer') ? 0.25 : 1),
-    dust: (m) => (!m.equip.includes('seals') ? 0.5 : 1),
-    river: (m) => (m.chassis !== 'hover' ? 0.65 : 1),
-    tar: (m) => (m.chassis !== 'quad' ? (m.chassis === 'tread' || m.chassis === 'wheel' ? 0.5 : 0.75) : 1),
-    steam: (m) => (!m.equip.includes('shields') ? 0.75 : 1),
-    flooded: (m) => (m.chassis !== 'hover' ? 0.35 : 1),
-    fog: (m) => (!m.equip.includes('sonar') ? 0.2 : 1),
-    rain: (m) => (!m.equip.includes('seals') ? 0.75 : 1),
-    hail: (m) => (!m.equip.includes('ablative') && !m.equip.includes('shields') ? 0.75 : 1),
-    chasm: (m) => (!m.equip.includes('grapple') ? 0.1 : 1),
-    dark: (m) => (!m.equip.includes('infrared') ? (m.equip.includes('flare') ? 0.25 : 0.1) : 1),
-    gravity: (m) => (m.size === 'titan' ? 0.25 : m.size === 'large' ? 0.45 : m.size === 'medium' ? 0.8 : 1)
-  };
-
-  // 精简版怪物武器表（尖塔常见 + 本档 boss）；缺省时按 1 处理
-  const MONSTERS = {"rock_golem":{"laser":1.0,"kinetic":0.65,"shotgun":0.35,"missile":0.95,"flame":0.5,"plasma":1.0,"sonic":0.75,"tesla":0.0},"bone_golem":{"laser":0.45,"kinetic":1.0,"shotgun":0.75,"missile":1.0,"flame":0.35,"plasma":0.55,"sonic":0.75,"tesla":0.15},"mech_dino":{"laser":0.85,"kinetic":0.45,"shotgun":0.5,"missile":0.5,"flame":0.05,"plasma":0.55,"sonic":0.35,"tesla":1.0},"plant":{"laser":0.42,"kinetic":0.2,"shotgun":0.35,"missile":0.25,"flame":1.0,"plasma":0.65,"sonic":0.75,"tesla":0.38},"crazed":{"laser":0.5,"kinetic":1.0,"shotgun":0.95,"missile":0.35,"flame":0.85,"plasma":0.65,"sonic":0.15,"tesla":0.6},"minotaur":{"laser":0.32,"kinetic":0.44,"shotgun":0.2,"missile":1.0,"flame":0.5,"plasma":0.82,"sonic":0.15,"tesla":0.35},"ooze":{"laser":0.2,"kinetic":0.0,"shotgun":0.0,"missile":0.0,"flame":0.65,"plasma":1.0,"sonic":0.85,"tesla":0.15},"zombie":{"laser":0.35,"kinetic":0.08,"shotgun":0.95,"missile":0.8,"flame":1.0,"plasma":0.45,"sonic":0.18,"tesla":0.05},"raptor":{"laser":0.68,"kinetic":1.0,"shotgun":0.33,"missile":0.44,"flame":0.55,"plasma":0.85,"sonic":0.22,"tesla":0.66},"swarm":{"laser":0.02,"kinetic":0.01,"shotgun":0.38,"missile":0.08,"flame":1.0,"plasma":0.04,"sonic":0.66,"tesla":0.45},"dragon":{"laser":0.18,"kinetic":0.35,"shotgun":0.65,"missile":1.0,"flame":0.0,"plasma":0.12,"sonic":0.22,"tesla":0.15},"mech_dragon":{"laser":0.84,"kinetic":0.18,"shotgun":0.28,"missile":0.75,"flame":0.1,"plasma":0.68,"sonic":0.22,"tesla":1.0},"construct":{"laser":0.5,"kinetic":0.34,"shotgun":0.28,"missile":0.9,"flame":0.2,"plasma":0.6,"sonic":0.08,"tesla":1.0},"beholder":{"laser":0.75,"kinetic":0.45,"shotgun":0.12,"missile":0.05,"flame":0.15,"plasma":1.0,"sonic":0.01,"tesla":0.3},"worm":{"laser":0.55,"kinetic":0.2,"shotgun":0.02,"missile":0.05,"flame":0.38,"plasma":0.45,"sonic":1.0,"tesla":0.01},"hydra":{"laser":0.85,"kinetic":0.25,"shotgun":0.6,"missile":0.45,"flame":0.75,"plasma":0.85,"sonic":0.5,"tesla":0.65},"colossus":{"laser":1.0,"kinetic":0.45,"shotgun":0.35,"missile":1.0,"flame":0.05,"plasma":0.75,"sonic":0.35,"tesla":0.5},"lich":{"laser":0.1,"kinetic":0.45,"shotgun":0.75,"missile":0.75,"flame":0.1,"plasma":0.1,"sonic":0.35,"tesla":0.5},"ape":{"laser":1.0,"kinetic":0.5,"shotgun":0.35,"missile":0.5,"flame":0.95,"plasma":0.85,"sonic":0.05,"tesla":0.68},"bandit":{"laser":0.65,"kinetic":1.0,"shotgun":0.75,"missile":0.5,"flame":0.5,"plasma":0.85,"sonic":0.25,"tesla":0.25},"croc":{"laser":0.65,"kinetic":0.5,"shotgun":0.2,"missile":0.5,"flame":0.05,"plasma":0.6,"sonic":1.0,"tesla":0.75},"djinni":{"laser":0.0,"kinetic":0.15,"shotgun":0.22,"missile":0.0,"flame":0.35,"plasma":1.0,"sonic":0.65,"tesla":0.4},"snake":{"laser":0.5,"kinetic":0.5,"shotgun":0.5,"missile":0.5,"flame":0.5,"plasma":0.5,"sonic":0.5,"tesla":0.5},"centipede":{"laser":0.5,"kinetic":0.65,"shotgun":0.5,"missile":0.6,"flame":0.85,"plasma":0.95,"sonic":0.0,"tesla":0.01},"spider":{"laser":0.65,"kinetic":0.75,"shotgun":0.9,"missile":0.15,"flame":1.0,"plasma":0.22,"sonic":0.38,"tesla":0.18},"manticore":{"laser":0.05,"kinetic":0.5,"shotgun":0.4,"missile":0.15,"flame":0.25,"plasma":0.95,"sonic":0.48,"tesla":0.6},"fiend":{"laser":0.75,"kinetic":0.25,"shotgun":0.5,"missile":0.75,"flame":0.25,"plasma":0.5,"sonic":0.25,"tesla":0.5},"bat":{"laser":0.16,"kinetic":0.25,"shotgun":0.9,"missile":0.02,"flame":0.18,"plasma":0.12,"sonic":1.0,"tesla":0.58},"medusa":{"laser":0.35,"kinetic":0.95,"shotgun":0.88,"missile":1.0,"flame":0.1,"plasma":0.3,"sonic":0.15,"tesla":0.26},"ettin":{"laser":0.5,"kinetic":0.5,"shotgun":0.6,"missile":0.25,"flame":0.35,"plasma":0.8,"sonic":0.3,"tesla":0.09},"faceless":{"laser":0.6,"kinetic":0.0,"shotgun":0.15,"missile":0.05,"flame":0.28,"plasma":0.6,"sonic":0.8,"tesla":1.0},"enchanted":{"laser":1.0,"kinetic":0.2,"shotgun":0.65,"missile":0.7,"flame":0.02,"plasma":0.95,"sonic":0.05,"tesla":0.01},"gargoyle":{"laser":0.15,"kinetic":0.5,"shotgun":1.0,"missile":0.5,"flame":0.4,"plasma":0.3,"sonic":0.85,"tesla":0.2},"chimera":{"laser":0.38,"kinetic":0.85,"shotgun":0.65,"missile":0.35,"flame":0.6,"plasma":0.42,"sonic":0.5,"tesla":0.8},"gorgon":{"laser":0.65,"kinetic":0.65,"shotgun":0.65,"missile":0.66,"flame":0.65,"plasma":0.64,"sonic":0.65,"tesla":0.65},"kraken":{"laser":0.75,"kinetic":0.35,"shotgun":0.05,"missile":0.5,"flame":0.35,"plasma":0.75,"sonic":0.18,"tesla":0.85},"homunculus":{"laser":0.05,"kinetic":0.85,"shotgun":0.75,"missile":0.65,"flame":1.0,"plasma":0.1,"sonic":0.5,"tesla":0.2},"giant_chicken":{"laser":0.95,"kinetic":0.95,"shotgun":0.95,"missile":0.95,"flame":0.95,"plasma":0.95,"sonic":0.95,"tesla":0.95},"skeleton_pack":{"laser":0.5,"kinetic":1.0,"shotgun":1.05,"missile":1.2,"flame":0.1,"plasma":0.5,"sonic":0.5,"tesla":0.2}};
+  // 全部 42 个尖塔 boss × 21 种武器（从 portal.js monsters 抽取；实际有效度还要经 checkBossResist 的抗性/弱点修正）
+  const MONSTERS = {"fire_elm":{"laser":1.05,"flame":0,"plasma":0.25,"kinetic":0.5,"missile":0.5,"sonic":1,"shotgun":0.75,"tesla":0.65,"claws":0.5,"venom":0.62,"cold":1.25,"shock":0.68,"fire":0,"acid":0.25,"stone":0.5,"iron":0.5,"flesh":0.3,"ice":1.12,"magma":0,"axe":0.5,"hammer":0.5},"water_elm":{"laser":0.65,"flame":0.5,"plasma":1,"kinetic":0.2,"missile":0.5,"sonic":0.5,"shotgun":0.25,"tesla":0.75,"claws":0.4,"venom":0.8,"cold":1.1,"shock":0.68,"fire":0.8,"acid":0.25,"stone":0.4,"iron":0.3,"flesh":0.5,"ice":1.1,"magma":0.75,"axe":0.45,"hammer":0.45},"rock_golem":{"laser":1,"flame":0.5,"plasma":1,"kinetic":0.65,"missile":0.95,"sonic":0.75,"shotgun":0.35,"tesla":0,"claws":0.7,"venom":0.25,"cold":0.35,"shock":0,"fire":0.9,"acid":1,"stone":0.5,"iron":0.65,"flesh":0.3,"ice":0.3,"magma":0.9,"axe":0.2,"hammer":1},"bone_golem":{"laser":0.45,"flame":0.35,"plasma":0.55,"kinetic":1,"missile":1,"sonic":0.75,"shotgun":0.75,"tesla":0.15,"claws":0.75,"venom":0,"cold":0.2,"shock":0.15,"fire":0.4,"acid":0.85,"stone":0.9,"iron":1,"flesh":0.15,"ice":0.3,"magma":0.9,"axe":0.65,"hammer":1.2},"mech_dino":{"laser":0.85,"flame":0.05,"plasma":0.55,"kinetic":0.45,"missile":0.5,"sonic":0.35,"shotgun":0.5,"tesla":1,"claws":0.38,"venom":0.1,"cold":0.5,"shock":1.1,"fire":0.5,"acid":0.75,"stone":0.5,"iron":0.5,"flesh":0.15,"ice":0.3,"magma":0.9,"axe":0.6,"hammer":0.4},"plant":{"laser":0.42,"flame":1,"plasma":0.65,"kinetic":0.2,"missile":0.25,"sonic":0.75,"shotgun":0.35,"tesla":0.38,"claws":0.25,"venom":0.25,"cold":0.65,"shock":0.28,"fire":1,"acid":0.45,"stone":0.6,"iron":0.5,"flesh":0.5,"ice":0.55,"magma":1,"axe":0.25,"hammer":0.15},"crazed":{"laser":0.5,"flame":0.85,"plasma":0.65,"kinetic":1,"missile":0.35,"sonic":0.15,"shotgun":0.95,"tesla":0.6,"claws":1,"venom":0.5,"cold":0.5,"shock":0.75,"fire":0.5,"acid":0.5,"stone":0.7,"iron":0.8,"flesh":0.9,"ice":0.4,"magma":0.5,"axe":1,"hammer":0.75},"minotaur":{"laser":0.32,"flame":0.5,"plasma":0.82,"kinetic":0.44,"missile":1,"sonic":0.15,"shotgun":0.2,"tesla":0.35,"claws":0.6,"venom":1.1,"cold":0.5,"shock":0.3,"fire":0.5,"acid":1,"stone":0.6,"iron":0.9,"flesh":0.3,"ice":0.4,"magma":0.55,"axe":0.75,"hammer":0.6},"ooze":{"laser":0.2,"flame":0.65,"plasma":1,"kinetic":0,"missile":0,"sonic":0.85,"shotgun":0,"tesla":0.15,"claws":0,"venom":0.15,"cold":1.5,"shock":0.2,"fire":0.6,"acid":0.5,"stone":0,"iron":0,"flesh":0,"ice":1.25,"magma":0.7,"axe":0,"hammer":0},"zombie":{"laser":0.35,"flame":1,"plasma":0.45,"kinetic":0.08,"missile":0.8,"sonic":0.18,"shotgun":0.95,"tesla":0.05,"claws":0.85,"venom":0,"cold":0.2,"shock":0.35,"fire":0.95,"acid":0.5,"stone":0.5,"iron":0.5,"flesh":0.35,"ice":0.25,"magma":0.9,"axe":1,"hammer":0.5},"raptor":{"laser":0.68,"flame":0.55,"plasma":0.85,"kinetic":1,"missile":0.44,"sonic":0.22,"shotgun":0.33,"tesla":0.66,"claws":0.85,"venom":0.5,"cold":0.5,"shock":0.88,"fire":0.6,"acid":0.6,"stone":1,"iron":0.85,"flesh":0.45,"ice":0.5,"magma":0.65,"axe":0.9,"hammer":0.6},"frost_giant":{"laser":0.9,"flame":0.82,"plasma":1,"kinetic":0.25,"missile":0.08,"sonic":0.45,"shotgun":0.28,"tesla":0.5,"claws":0.35,"venom":0.15,"cold":0,"shock":0.6,"fire":1.2,"acid":0.5,"stone":0.35,"iron":1,"flesh":0.3,"ice":0,"magma":1.1,"axe":0.5,"hammer":1},"swarm":{"laser":0.02,"flame":1,"plasma":0.04,"kinetic":0.01,"missile":0.08,"sonic":0.66,"shotgun":0.38,"tesla":0.45,"claws":0.05,"venom":0.01,"cold":0.8,"shock":0.75,"fire":0.8,"acid":0.75,"stone":0.03,"iron":0.03,"flesh":0.03,"ice":0.3,"magma":0.5,"axe":0.01,"hammer":0.05},"dragon":{"laser":0.18,"flame":0,"plasma":0.12,"kinetic":0.35,"missile":1,"sonic":0.22,"shotgun":0.65,"tesla":0.15,"claws":0.38,"venom":0.88,"cold":0.8,"shock":0.35,"fire":0,"acid":0.85,"stone":0.03,"iron":0.03,"flesh":0.03,"ice":0.3,"magma":0,"axe":0.4,"hammer":0.55},"mech_dragon":{"laser":0.84,"flame":0.1,"plasma":0.68,"kinetic":0.18,"missile":0.75,"sonic":0.22,"shotgun":0.28,"tesla":1,"claws":0.28,"venom":0,"cold":0.35,"shock":1,"fire":0.15,"acid":0.72,"stone":0.5,"iron":0.5,"flesh":0.5,"ice":0.2,"magma":0.15,"axe":0.25,"hammer":0.8},"construct":{"laser":0.5,"flame":0.2,"plasma":0.6,"kinetic":0.34,"missile":0.9,"sonic":0.08,"shotgun":0.28,"tesla":1,"claws":0.28,"venom":0,"cold":0.45,"shock":1.1,"fire":0.22,"acid":0.68,"stone":0.55,"iron":0.55,"flesh":0.4,"ice":0.4,"magma":0.18,"axe":0.42,"hammer":0.95},"beholder":{"laser":0.75,"flame":0.15,"plasma":1,"kinetic":0.45,"missile":0.05,"sonic":0.01,"shotgun":0.12,"tesla":0.3,"claws":0.48,"venom":0.9,"cold":0.88,"shock":0.24,"fire":0.18,"acid":0.9,"stone":0.72,"iron":0.45,"flesh":0.85,"ice":0.92,"magma":0.16,"axe":0.44,"hammer":0.08},"worm":{"laser":0.55,"flame":0.38,"plasma":0.45,"kinetic":0.2,"missile":0.05,"sonic":1,"shotgun":0.02,"tesla":0.01,"claws":0.18,"venom":0.65,"cold":1,"shock":0.02,"fire":0.38,"acid":0.48,"stone":0.22,"iron":0.24,"flesh":0.35,"ice":1,"magma":0.4,"axe":0.15,"hammer":0.05},"hydra":{"laser":0.85,"flame":0.75,"plasma":0.85,"kinetic":0.25,"missile":0.45,"sonic":0.5,"shotgun":0.6,"tesla":0.65,"claws":0.3,"venom":0.65,"cold":0.55,"shock":0.65,"fire":0.75,"acid":0.85,"stone":0.25,"iron":0.15,"flesh":0.2,"ice":0.55,"magma":0.75,"axe":0.45,"hammer":0.65},"colossus":{"laser":1,"flame":0.05,"plasma":0.75,"kinetic":0.45,"missile":1,"sonic":0.35,"shotgun":0.35,"tesla":0.5,"claws":0.48,"venom":0.22,"cold":0.25,"shock":0.65,"fire":0.15,"acid":0.95,"stone":0.55,"iron":0.95,"flesh":0.25,"ice":0.35,"magma":0.2,"axe":0.55,"hammer":0.35},"lich":{"laser":0.1,"flame":0.1,"plasma":0.1,"kinetic":0.45,"missile":0.75,"sonic":0.35,"shotgun":0.75,"tesla":0.5,"claws":0.4,"venom":0.01,"cold":0.1,"shock":0.5,"fire":0.1,"acid":0.1,"stone":0.35,"iron":0.25,"flesh":0.95,"ice":0.1,"magma":0.1,"axe":0.4,"hammer":1},"ape":{"laser":1,"flame":0.95,"plasma":0.85,"kinetic":0.5,"missile":0.5,"sonic":0.05,"shotgun":0.35,"tesla":0.68,"claws":0.65,"venom":0.95,"cold":0.5,"shock":0.5,"fire":0.75,"acid":0.65,"stone":0.5,"iron":0.5,"flesh":0.5,"ice":0.5,"magma":0.75,"axe":0.65,"hammer":0.5},"bandit":{"laser":0.65,"flame":0.5,"plasma":0.85,"kinetic":1,"missile":0.5,"sonic":0.25,"shotgun":0.75,"tesla":0.25,"claws":1,"venom":0.15,"cold":0.5,"shock":0.25,"fire":0.5,"acid":0.5,"stone":0.5,"iron":0.8,"flesh":0.5,"ice":0.5,"magma":0.5,"axe":1,"hammer":0.5},"croc":{"laser":0.65,"flame":0.05,"plasma":0.6,"kinetic":0.5,"missile":0.5,"sonic":1,"shotgun":0.2,"tesla":0.75,"claws":1,"venom":0.5,"cold":1,"shock":0.75,"fire":0.05,"acid":0.08,"stone":0.6,"iron":0.5,"flesh":0.25,"ice":0.95,"magma":0.05,"axe":0.75,"hammer":0.5},"djinni":{"laser":0,"flame":0.35,"plasma":1,"kinetic":0.15,"missile":0,"sonic":0.65,"shotgun":0.22,"tesla":0.4,"claws":0.18,"venom":0.12,"cold":0.9,"shock":0.45,"fire":0.3,"acid":0.1,"stone":0.2,"iron":0.95,"flesh":0.2,"ice":0.9,"magma":0.3,"axe":0.12,"hammer":0},"snake":{"laser":0.5,"flame":0.5,"plasma":0.5,"kinetic":0.5,"missile":0.5,"sonic":0.5,"shotgun":0.5,"tesla":0.5,"claws":0.5,"venom":0.02,"cold":0.75,"shock":0.5,"fire":0.5,"acid":0.5,"stone":0.5,"iron":0.5,"flesh":0.5,"ice":0.75,"magma":0.5,"axe":0.5,"hammer":0.5},"centipede":{"laser":0.5,"flame":0.85,"plasma":0.95,"kinetic":0.65,"missile":0.6,"sonic":0,"shotgun":0.5,"tesla":0.01,"claws":0.65,"venom":0.01,"cold":0,"shock":0.01,"fire":0.88,"acid":0.95,"stone":0.6,"iron":0.45,"flesh":0.55,"ice":0,"magma":0.88,"axe":0.7,"hammer":0.4},"spider":{"laser":0.65,"flame":1,"plasma":0.22,"kinetic":0.75,"missile":0.15,"sonic":0.38,"shotgun":0.9,"tesla":0.18,"claws":0.12,"venom":0.05,"cold":0.5,"shock":0.32,"fire":1,"acid":0.65,"stone":0.8,"iron":0.5,"flesh":0.5,"ice":0.5,"magma":1,"axe":0.18,"hammer":0.75},"manticore":{"laser":0.05,"flame":0.25,"plasma":0.95,"kinetic":0.5,"missile":0.15,"sonic":0.48,"shotgun":0.4,"tesla":0.6,"claws":0.5,"venom":0.5,"cold":0.8,"shock":0.75,"fire":0.15,"acid":0.95,"stone":0.25,"iron":0.5,"flesh":0.8,"ice":0.8,"magma":0.15,"axe":0.5,"hammer":0.25},"fiend":{"laser":0.75,"flame":0.25,"plasma":0.5,"kinetic":0.25,"missile":0.75,"sonic":0.25,"shotgun":0.5,"tesla":0.5,"claws":0.65,"venom":0.1,"cold":0.65,"shock":0.5,"fire":0.2,"acid":0.5,"stone":0.25,"iron":0.75,"flesh":1,"ice":0.65,"magma":0.2,"axe":0.75,"hammer":0.25},"bat":{"laser":0.16,"flame":0.18,"plasma":0.12,"kinetic":0.25,"missile":0.02,"sonic":1,"shotgun":0.9,"tesla":0.58,"claws":0.1,"venom":0.1,"cold":0.8,"shock":0.65,"fire":0.15,"acid":0.5,"stone":0.1,"iron":0.1,"flesh":0.5,"ice":0.8,"magma":0.2,"axe":0.1,"hammer":0.1},"medusa":{"laser":0.35,"flame":0.1,"plasma":0.3,"kinetic":0.95,"missile":1,"sonic":0.15,"shotgun":0.88,"tesla":0.26,"claws":0.42,"venom":0.3,"cold":0.48,"shock":0.28,"fire":0.1,"acid":0.85,"stone":1,"iron":0.25,"flesh":0.75,"ice":0.52,"magma":0.12,"axe":0.34,"hammer":1},"ettin":{"laser":0.5,"flame":0.35,"plasma":0.8,"kinetic":0.5,"missile":0.25,"sonic":0.3,"shotgun":0.6,"tesla":0.09,"claws":0.5,"venom":0.95,"cold":0.3,"shock":0.8,"fire":0.38,"acid":0.9,"stone":0.6,"iron":0.75,"flesh":0.4,"ice":0.28,"magma":0.32,"axe":0.45,"hammer":0.25},"faceless":{"laser":0.6,"flame":0.28,"plasma":0.6,"kinetic":0,"missile":0.05,"sonic":0.8,"shotgun":0.15,"tesla":1,"claws":0.02,"venom":0.01,"cold":0,"shock":1,"fire":0.25,"acid":0.55,"stone":0.15,"iron":0.15,"flesh":0.95,"ice":0,"magma":0.25,"axe":0.01,"hammer":0.05},"enchanted":{"laser":1,"flame":0.02,"plasma":0.95,"kinetic":0.2,"missile":0.7,"sonic":0.05,"shotgun":0.65,"tesla":0.01,"claws":0.1,"venom":0,"cold":0.5,"shock":0.01,"fire":0.02,"acid":1,"stone":0.25,"iron":0.75,"flesh":0.1,"ice":0.5,"magma":0.03,"axe":0.1,"hammer":0.5},"gargoyle":{"laser":0.15,"flame":0.4,"plasma":0.3,"kinetic":0.5,"missile":0.5,"sonic":0.85,"shotgun":1,"tesla":0.2,"claws":0.45,"venom":0.05,"cold":0.15,"shock":0.08,"fire":0.38,"acid":0.85,"stone":1,"iron":0.85,"flesh":0.25,"ice":0.15,"magma":0.35,"axe":0.42,"hammer":1},"chimera":{"laser":0.38,"flame":0.6,"plasma":0.42,"kinetic":0.85,"missile":0.35,"sonic":0.5,"shotgun":0.65,"tesla":0.8,"claws":0.92,"venom":0.5,"cold":0.45,"shock":0.8,"fire":0.56,"acid":0.4,"stone":0.5,"iron":0.5,"flesh":0.5,"ice":0.48,"magma":0.54,"axe":0.88,"hammer":0.42},"gorgon":{"laser":0.65,"flame":0.65,"plasma":0.64,"kinetic":0.65,"missile":0.66,"sonic":0.65,"shotgun":0.65,"tesla":0.65,"claws":0.65,"venom":0.65,"cold":0.65,"shock":0.65,"fire":0.65,"acid":0.65,"stone":0.65,"iron":0.65,"flesh":0.65,"ice":0.65,"magma":0.65,"axe":0.65,"hammer":0.65},"kraken":{"laser":0.75,"flame":0.35,"plasma":0.75,"kinetic":0.35,"missile":0.5,"sonic":0.18,"shotgun":0.05,"tesla":0.85,"claws":0.32,"venom":0.8,"cold":0.66,"shock":0.82,"fire":0.33,"acid":0.75,"stone":0.45,"iron":0.35,"flesh":0.4,"ice":0.66,"magma":0.33,"axe":0.36,"hammer":0.5},"homunculus":{"laser":0.05,"flame":1,"plasma":0.1,"kinetic":0.85,"missile":0.65,"sonic":0.5,"shotgun":0.75,"tesla":0.2,"claws":0.85,"venom":0.4,"cold":0.12,"shock":0.22,"fire":1,"acid":0.13,"stone":0.65,"iron":0.68,"flesh":0.95,"ice":0.18,"magma":0.9,"axe":0.85,"hammer":0.65},"giant_chicken":{"laser":0.95,"flame":0.95,"plasma":0.95,"kinetic":0.95,"missile":0.95,"sonic":0.95,"shotgun":0.95,"tesla":0.95,"claws":0.95,"venom":0.96,"cold":0.95,"shock":0.95,"fire":0.95,"acid":0.95,"stone":0.95,"iron":0.95,"flesh":0.94,"ice":0.95,"magma":0.95,"axe":0.95,"hammer":0.95},"skeleton_pack":{"laser":0.5,"flame":0.1,"plasma":0.5,"kinetic":1,"missile":1.2,"sonic":0.5,"shotgun":1.05,"tesla":0.2,"claws":0.65,"venom":0,"cold":0.11,"shock":0.22,"fire":0.1,"acid":0.5,"stone":1,"iron":0.65,"flesh":0.25,"ice":0.1,"magma":0.12,"axe":0.15,"hammer":1.08}};
 
   function prepared() {
     const b = g().blood;
     return (b && b.prepared) || 0;
   }
+  // 机库占位（portal.js mechSize）；size 可以是逻辑尺寸，也可以是游戏里的战神尺寸
   function mechSpace(size) {
     const p = prepared();
-    switch (size) {
+    switch (realSize(size)) {
+      case 'minion': return 1;
       case 'small': return 2;
+      case 'fiend': return p >= 2 ? 3 : 4;
       case 'medium': return p >= 2 ? 4 : 5;
+      case 'cyberdemon': return p >= 2 ? 6 : 8;
       case 'large': return p >= 2 ? 8 : 10;
+      case 'archfiend': return p >= 2 ? 15 : 20;
       case 'titan': return p >= 2 ? 20 : 25;
       case 'collector': return 1;
       default: return 999;
     }
   }
   function mechCost(size, infernal) {
-    // 对齐 portal.js mechCost
+    // 对齐 portal.js mechCost（含战神的 minion/fiend/cyberdemon/archfiend）
     const p = prepared();
     let s = 9999, c = 1e7;
-    switch (size) {
+    switch (realSize(size)) {
       case 'small': {
         const base = p >= 2 ? 5e4 : 75e3;
         c = infernal ? 2.5 * base : base;
@@ -243,6 +217,24 @@
         s = 1;
         break;
       }
+      case 'minion': {
+        const base = p >= 2 ? 3e4 : 5e4;
+        c = infernal ? 2.5 * base : base;
+        s = infernal ? 10 : 1;
+        break;
+      }
+      case 'fiend':
+        c = infernal ? 3e5 : 125e3;
+        s = infernal ? 40 : 4;
+        break;
+      case 'cyberdemon':
+        c = infernal ? 625e3 : 25e4;
+        s = infernal ? 120 : 12;
+        break;
+      case 'archfiend':
+        c = infernal ? 12e5 : 6e5;
+        s = infernal ? 250 : 25;
+        break;
     }
     return { s, c, space: mechSpace(size) };
   }
@@ -251,69 +243,597 @@
     return { s: Math.floor(s / 2), c: Math.floor(c / 3) };
   }
 
-  function terrainRating(mech, rating, effects, scouts) {
-    if (mech.equip.includes('special') && (mech.size === 'small' || mech.size === 'medium' || mech.size === 'collector')) {
-      if (rating < 1) rating += (1 - rating) * (effects.includes('gravity') ? 0.1 : 0.2);
+  // ========== v1.8.0：黑暗战神（Warlord）适配 ==========
+  // 战神的「机甲」是恶魔：尺寸 minion/fiend/cyberdemon/archfiend（对应 small/medium/large/titan），底盘、武器、装备（属性）各有一套，
+  // 没有搜集尺寸（清道夫 = 带 scavenger 属性的魔仆，产量只有 ×0.1）。工具箱内部沿用「逻辑尺寸」small/medium/large/titan/collector，
+  // 只在读写游戏数据时换成游戏尺寸：realSize() 逻辑→游戏、logicalSize() 游戏→逻辑、kitSize(m) 取现有机甲的逻辑尺寸。
+  const W2L = { minion: 'small', fiend: 'medium', cyberdemon: 'large', archfiend: 'titan' };
+  const L2W = { small: 'minion', medium: 'fiend', large: 'cyberdemon', titan: 'archfiend', collector: 'minion' };
+  function GL() { return g(); }
+  function isWarlord() {
+    const gl = g();
+    return !!(gl && gl.race && gl.race.warlord);
+  }
+  function realSize(s) { return (isWarlord() && L2W[s]) ? L2W[s] : s; }
+  function logicalSize(s) { return W2L[s] || s; }
+  function isCol(m) {
+    return !!m && (m.size === 'collector' || (m.size === 'minion' && Array.isArray(m.equip) && m.equip.includes('scavenger')));
+  }
+  function kitSize(m) { return isCol(m) ? 'collector' : logicalSize(m && m.size); }
+  const W_CHASSIS = {
+    minion: ['imp', 'flying_imp', 'hound', 'harpy', 'barghest'],
+    fiend: ['cambion', 'minotaur', 'nightmare', 'rakshasa', 'golem'],
+    cyberdemon: CHASSIS.slice(),
+    archfiend: ['dragon', 'snake', 'gorgon', 'hydra']
+  };
+  const W_EQUIP_PLAIN = ['darkvision', 'echo', 'thermal', 'manashield', 'cold', 'heat', 'athletic', 'lucky', 'stoneskin'];
+  const W_EQUIP = {
+    minion: ['scavenger', 'scouter'].concat(W_EQUIP_PLAIN),
+    fiend: W_EQUIP_PLAIN,
+    archfiend: W_EQUIP_PLAIN,
+    cyberdemon: EQUIP
+  };
+  const W_ALL_WEAPONS = ['laser', 'kinetic', 'shotgun', 'missile', 'flame', 'plasma', 'sonic', 'tesla', 'claws', 'venom', 'cold', 'shock', 'fire', 'acid', 'stone', 'iron', 'flesh', 'ice', 'magma', 'axe', 'hammer'];
+  // 对齐 portal.js validWeapons（战神分支）
+  function chassisChoices() {
+    if (!isWarlord()) return CHASSIS;
+    const out = [];
+    Object.keys(W_CHASSIS).forEach((k) => W_CHASSIS[k].forEach((c) => { if (!out.includes(c)) out.push(c); }));
+    return out;
+  }
+  function weaponChoices() { return isWarlord() ? W_ALL_WEAPONS : WEAPON; }
+  function wValidWeapons(size, chassis, point) {
+    const ELEM = ['cold', 'shock', 'fire', 'acid'];
+    switch (size) {
+      case 'minion':
+        if (chassis === 'harpy' || chassis === 'barghest') return ['claws', 'venom'];
+        if (chassis === 'hound') return ELEM.slice();
+        break;
+      case 'fiend':
+        if (chassis === 'minotaur') return ['axe', 'hammer'];
+        if (chassis === 'nightmare') return ELEM.slice();
+        if (chassis === 'golem') return ['stone', 'iron', 'flesh', 'ice', 'magma'];
+        break;
+      case 'archfiend':
+        if (point === undefined || point === false) {
+          switch (chassis) {
+            case 'dragon': return ['claws', 'cold', 'shock', 'fire', 'acid'];
+            case 'snake': return ['venom', 'cold', 'shock', 'fire', 'acid'];
+            case 'gorgon': return ['axe', 'hammer', 'cold', 'shock', 'fire', 'acid'];
+            case 'hydra': return ELEM.slice();
+          }
+          return ['claws', 'venom', 'cold', 'shock', 'fire', 'acid'];
+        }
+        switch (chassis) {
+          case 'dragon': return point === 0 ? ['claws'] : ELEM.slice();
+          case 'snake': return point === 0 ? ['venom'] : ELEM.slice();
+          case 'gorgon': return point === 0 ? ['axe', 'hammer'] : ELEM.slice();
+          case 'hydra': return [ELEM[point]];
+        }
+        break;
     }
-    if (mech.size !== 'small' && rating < 1) {
-      rating += (effects.includes('fog') || effects.includes('dark') ? 0.005 : 0.01) * (scouts || 0);
-      if (rating > 1) rating = 1;
+    return WEAPON.slice();
+  }
+  function wHardpointCount(size, chassis) {
+    if (size === 'minion' || size === 'fiend') return 1;
+    if (size === 'cyberdemon') return 2;
+    if (size === 'archfiend') return chassis === 'hydra' ? 4 : 2;
+    return 1;
+  }
+  // 战神的搜集（带清道夫属性的魔仆）产量只有普通搜集的 1/10，造价却是魔仆价；默认不造（CFG.warlordCollectors 打开才造，需地狱准备≥1 才有装备槽）
+  function collectorsOk() {
+    return !isWarlord() || (!!CFG.warlordCollectors && prepared() >= 1);
+  }
+  function colFill() { return !!CFG.autoCollectorFill && collectorsOk(); }
+  function colBuf() { return !!CFG.collectorBuffer && collectorsOk(); }
+  // 战神模式的界面用语：整段替换（日志、统计、面板文字）
+  function wz(s) {
+    if (!isWarlord() || s == null) return s;
+    return String(s)
+      .replace(/机甲舱/g, '恶魔工匠').replace(/空气净化器/g, '毒气制造机')
+      .replace(/搜集机/g, '清道夫魔仆').replace(/泰坦/g, '魔王').replace(/机甲/g, '恶魔');
+  }
+
+  // vars.js seededRandom（这里总是带 useSeed 调用；无 seed 时回落到游戏默认 seed=2，不写回）
+  function seededRandom(min, max, alt, useSeed) {
+    max = max || 1;
+    min = min || 0;
+    const seed = useSeed || 2;
+    return min + ((seed * 9301 + 49297) % 233280) / 233280 * (max - min);
+  }
+  // ---------- 与 portal.js 一致的公式（直接移植；GL() 是 expose 克隆，只读）----------
+  function bossBaseEff(boss, weapon) {
+    const t = MONSTERS[boss];
+    const v = t ? t[weapon] : undefined;
+    return v != null ? v : 1;
+  }
+
+function g_statusEffect(mech,effect){
+    let rating = 1;
+    switch (effect){
+        case 'freeze':
+            {
+                if (!mech.equip.includes('radiator') && !mech.equip.includes('cold')){
+                    rating = 0.25;
+                }
+            }
+            break;
+        case 'hot':
+            {
+                if (!mech.equip.includes('coolant') && !mech.equip.includes('heat')){
+                    rating = 0.25;
+                }
+            }
+            break;
+        case 'corrosive':
+            {
+                if (!mech.equip.includes('ablative')){
+                    if (mech.equip.includes('stoneskin')){
+                        rating = 0.9;
+                    }
+                    else if (mech.equip.includes('shields')){
+                        rating = 0.75;
+                    }
+                    else {
+                        rating = mech.equip.includes('manashield') ? 0.5 : 0.25;
+                    }
+                }
+            }
+            break;
+        case 'humid':
+            {
+                if (!mech.equip.includes('seals')){
+                    rating = mech.equip.includes('heat') ? 0.85 : 0.75;
+                }
+            }
+            break;
+        case 'windy':
+            {
+                if (['hover','flying_imp','harpy','dragon'].includes(mech.chassis)){
+                    rating = 0.5;
+                }
+            }
+            break;
+        case 'hilly':
+            {
+                if (!['spider','flying_imp','harpy','dragon'].includes(mech.chassis)){
+                    rating = 0.75;
+                }
+            }
+            break;
+        case 'mountain':
+            {
+                if (mech.chassis !== 'spider' && !mech.equip.includes('grapple')){
+                    rating = mech.equip.includes('flare') || mech.equip.includes('echo') ? 0.75 : 0.5;
+                }
+            }
+            break;
+        case 'radioactive':
+            {
+                if (!mech.equip.includes('shields') && !mech.equip.includes('manashield')){
+                    rating = 0.5;
+                }
+            }
+            break;
+        case 'quake':
+            {
+                if (!mech.equip.includes('stabilizer')){
+                    rating = mech.equip.includes('athletic') ? 0.75 : 0.25;
+                }
+            }
+            break;
+        case 'dust':
+            {
+                if (!mech.equip.includes('seals') && !mech.equip.includes('thermal')){
+                    rating = 0.5;
+                }
+            }
+            break;
+        case 'river':
+            {
+                if (!['hover','flying_imp','harpy','dragon'].includes(mech.chassis)){
+                    rating = 0.65;
+                }
+            }
+            break;
+        case 'tar':
+            {
+                if (mech.chassis !== 'quad'){
+                    rating = mech.chassis === 'tread' || mech.chassis === 'wheel' ? 0.5 : 0.75;
+                }
+            }
+            break;
+        case 'steam':
+            {
+                if (!mech.equip.includes('shields') && !mech.equip.includes('heat')){
+                    rating = 0.75;
+                }
+            }
+            break;
+        case 'flooded':
+            {
+                if (mech.chassis !== 'hover'){
+                    rating = ['snake'].includes(mech.chassis) ? 0.85 : 0.35;
+                }
+            }
+            break;
+        case 'fog':
+            {
+                if (!mech.equip.includes('sonar') && !mech.equip.includes('echo')){
+                    rating = 0.2;
+                }
+            }
+            break;
+        case 'rain':
+            {
+                if (!mech.equip.includes('seals')){
+                    rating = mech.equip.includes('cold') ? 0.9 : 0.75;
+                }
+            }
+            break;
+        case 'hail':
+            {
+                if (!mech.equip.includes('ablative') && !mech.equip.includes('shields') && !mech.equip.includes('manashield') && !mech.equip.includes('stoneskin')){
+                    rating = 0.75;
+                }
+            }
+            break;
+        case 'chasm':
+            {
+                if (!mech.equip.includes('grapple') && !['flying_imp','harpy','dragon'].includes(mech.chassis)){
+                    rating = mech.equip.includes('athletic') ? 0.35 : 0.1;
+                }
+            }
+            break;
+        case 'dark':
+            {
+                if (!mech.equip.includes('infrared') && !mech.equip.includes('darkvision')){
+                    rating = mech.equip.includes('flare') ? 0.25 : 0.1;
+                }
+            }
+            break;
+        case 'gravity':
+            {
+                switch (mech.size){
+                    case 'fiend':
+                    case 'medium':
+                        rating = 0.8;
+                        break;
+                    case 'cyberdemon':
+                        rating = 0.5;
+                        break;
+                    case 'large':
+                        rating = 0.45;
+                        break;
+                    case 'archfiend':
+                        rating = 0.35;
+                        break;
+                    case 'titan':
+                        rating = 0.25;
+                        break;
+                }
+                if (['flying_imp','harpy','dragon'].includes(mech.chassis)){
+                    rating -= 0.15;
+                }
+                if (mech.equip.includes('athletic') && rating < 1){
+                    rating += 0.1;
+                }
+            }
+            break;
+    }
+    if (mech.equip.includes('lucky')){
+        rating += 0.01 * Math.floor(seededRandom(1,10,false, GL().stats.reset + (GL().portal?.spire?.count || 1) * 42 ));
+        if (rating > 1){ rating = 1; }
     }
     return rating;
-  }
-  function weaponPower(mech, power) {
-    if (power < 1 && power !== 0 && mech.equip.includes('special') && mech.size === 'titan') {
-      power += 0.25 * (1 - power);
+}
+
+function g_terrainEffect(mech,type){
+    let terrain = type || GL().portal.spire.type;
+    let terrainFactor = 1;
+    switch (mech.chassis){
+        case 'wheel':
+        case 'nightmare':
+        case 'hound':
+            {
+                switch (terrain){
+                    case 'sand':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.9 : 0.85;
+                        break;
+                    case 'swamp':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.35 : 0.18;
+                        break;
+                    case 'jungle':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.92 : 0.85;
+                        break;
+                    case 'rocky':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.65 : 0.5;
+                        break;
+                    case 'gravel':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1 : 0.95;
+                        break;
+                    case 'muddy':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.85 : 0.58;
+                        break;
+                    case 'grass':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.3 : 1.2;
+                        break;
+                    case 'brush':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.9 : 0.8;
+                        break;
+                    case 'concrete':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.1 : 1;
+                        break;
+                }
+            }
+            break;
+        case 'tread':
+        case 'rakshasa':
+        case 'harpy':
+        case 'dragon':
+            {
+                switch (terrain){
+                    case 'sand':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.15 : 1.1;
+                        break;
+                    case 'swamp':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.55 : 0.4;
+                        break;
+                    case 'forest':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1 : 0.95;
+                        break;
+                    case 'jungle':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.95 : 0.9;
+                        break;
+                    case 'rocky':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.65 : 0.5;
+                        break;
+                    case 'gravel':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.3 : 1.2;
+                        break;
+                    case 'muddy':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.88 : 0.72;
+                        break;
+                }
+            }
+            break;
+        case 'cambion':
+        case 'biped':
+        case 'imp':
+        case 'gorgon':
+            {
+                switch (terrain){
+                    case 'sand':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.78 : 0.65;
+                        break;
+                    case 'swamp':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.68 : 0.5;
+                        break;
+                    case 'forest':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1 : 0.95;
+                        break;
+                    case 'jungle':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.82 : 0.7;
+                        break;
+                    case 'rocky':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.48 : 0.4;
+                        break;
+                    case 'muddy':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.85 : 0.7;
+                        break;
+                    case 'grass':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.25 : 1.2;
+                        break;
+                    case 'brush':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.92 : 0.85;
+                        break;
+                }
+            }
+            break;
+        case 'quad':
+        case 'golem':
+        case 'barghest':
+            {
+                switch (terrain){
+                    case 'sand':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.86 : 0.75;
+                        break;
+                    case 'swamp':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.58 : 0.42;
+                        break;
+                    case 'forest':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.25 : 1.2;
+                        break;
+                    case 'rocky':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.95 : 0.9;
+                        break;
+                    case 'gravel':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.9 : 0.8;
+                        break;
+                    case 'muddy':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.68 : 0.5;
+                        break;
+                    case 'grass':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1 : 0.95;
+                        break;
+                    case 'brush':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.95 : 0.9;
+                        break;
+                }
+            }
+            break;
+        case 'spider':
+        case 'minotaur':
+        case 'hydra':
+            {
+                switch (terrain){
+                    case 'sand':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.75 : 0.65;
+                        break;
+                    case 'swamp':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.9 : 0.78;
+                        break;
+                    case 'forest':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.82 : 0.75;
+                        break;
+                    case 'jungle':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.77 : 0.65;
+                        break;
+                    case 'rocky':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.25 : 1.2;
+                        break;
+                    case 'gravel':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.86 : 0.75;
+                        break;
+                    case 'muddy':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.92 : 0.82;
+                        break;
+                    case 'brush':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1 : 0.95;
+                        break;
+                }
+            }
+            break;
+        case 'hover':
+        case 'flying_imp':
+        case 'snake':
+            {
+                switch (terrain){
+                    case 'swamp':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.35 : 1.2;
+                        break;
+                    case 'forest':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.65 : 0.48;
+                        break;
+                    case 'jungle':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.55 : 0.35;
+                        break;
+                    case 'rocky':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.82 : 0.68;
+                        break;
+                    case 'muddy':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 1.15 : 1.08;
+                        break;
+                    case 'brush':
+                        terrainFactor = ['small','medium','minion','fiend'].includes(mech.size) ? 0.78 : 0.7;
+                        break;
+                }
+            }
+            break;
     }
-    if (mech.equip.includes('special') && (mech.size === 'large' || mech.size === 'cyberdemon')) {
-      power *= 1.02;
+    return terrainFactor;
+}
+
+function g_checkBossResist(boss,weapon){
+    let effectiveness = bossBaseEff(boss, weapon);
+    
+    let seed = GL().stats.reset + (GL().portal?.spire?.count || 1);
+    let seed_r1 = Math.floor(seededRandom(0,25000,false,seed + (GL().portal?.spire?.count || 1) * 2));
+    let seed_w1 = Math.floor(seededRandom(0,25000,false,seed + GL().stats.reset * 2));
+    
+    let weaponList = GL().race['warlord'] 
+        ? ['laser','kinetic','shotgun','missile','flame','plasma','sonic','tesla','claws','venom','cold','shock','fire','acid','stone','iron','flesh','ice','magma','axe','hammer']
+        : ['laser','kinetic','shotgun','missile','flame','plasma','sonic','tesla'];
+
+    let resist = weaponList[Math.floor(seededRandom(0,weaponList.length,false,seed_r1))];
+    let weak = weaponList[Math.floor(seededRandom(0,weaponList.length,false,seed_w1))];
+
+    if (weapon === resist){
+        let seed_r2 = Math.floor(seededRandom(0,25000,false,seed_r1 + (GL().portal?.spire?.count || 1) * 3));
+        effectiveness -= Math.floor(seededRandom(0,26,false,seed_r2)) / 100;
+        if (effectiveness < 0){ effectiveness = 0; }
+    }
+    else if (weapon === weak){
+        let seed_w2 = Math.floor(seededRandom(0,25000,false,seed_w1 + GL().stats.reset * 3));
+        effectiveness += Math.floor(seededRandom(0,26,false,seed_w2)) / 100;
+    }
+    return effectiveness;
+}
+
+function g_terrainRating(mech,rating,effects){
+    if (mech.equip.includes('special') && (mech.size === 'small' || mech.size === 'medium' || mech.size === 'collector')){
+        if (rating < 1){
+            rating += (1 - rating) * (effects.includes('gravity') ? 0.1 : 0.2);
+        }
+    }
+    if (mech.size !== 'small' && rating < 1){
+        rating += (effects.includes('fog') || effects.includes('dark') ? 0.005 : 0.01) * GL().portal.mechbay.scouts;
+        if (rating > 1){
+            rating = 1;
+        }
+    }
+    return rating;
+}
+
+function g_weaponPower(mech,power){
+    if (power < 1 && power !== 0){
+        if (mech.equip.includes('special') && mech.size === 'titan'){
+            power += (1 - power) * 0.25;
+        }
+    }
+    if (mech.equip.includes('special') && (mech.size === 'large' || mech.size === 'cyberdemon')){
+        power *= 1.02;
     }
     return power;
+}
+
+  function mechWeaponBase(size) {
+    switch (size) {
+      case 'minion': return 0.0015;
+      case 'small': return 0.0025;
+      case 'fiend': return 0.006;
+      case 'medium': return 0.0075;
+      case 'cyberdemon': return 0.009;
+      case 'large': return 0.01;
+      case 'archfiend': return 0.011;
+      case 'titan': return 0.012;
+      default: return 0; // collector 无战斗力
+    }
   }
   function sizeMod(mech, floorType) {
     const concrete = floorType === 'concrete';
-    switch (mech.size) {
-      case 'small': return 0.0025 * (concrete ? 0.92 : 1);
-      case 'medium': return 0.0075 * (concrete ? 0.95 : 1);
-      case 'large': return 0.01;
-      case 'titan': return 0.012 * (concrete ? 1.25 : 1);
-      case 'collector': return 0; // 无战斗力
-      default: return 0;
+    let v = mechWeaponBase(mech.size);
+    if (concrete) {
+      if (mech.size === 'minion' || mech.size === 'small') v *= 0.92;
+      else if (mech.size === 'fiend' || mech.size === 'medium') v *= 0.95;
+      else if (mech.size === 'archfiend' || mech.size === 'titan') v *= 1.25;
     }
+    if (mech.size === 'archfiend' && mech.chassis !== 'hydra') v *= 2;
+    return v;
   }
+  function weaponPower(mech, power) { return g_weaponPower(mech, power); }
+  // 机体对本层地形/状态的系数（不含武器）：与 portal.js mechRating 一致
   function bodyMod(mech) {
     const floor = g().portal.spire;
     if (!floor || !floor.type) return 1;
-    const table = (mech.size === 'small' || mech.size === 'medium') ? SmallChassisMod : LargeChassisMod;
-    const terrain = (table[mech.chassis] && table[mech.chassis][floor.type]) || 1;
     const effects = Object.keys(floor.status || {});
-    let rating = terrainRating(mech, terrain, effects, g().portal.mechbay.scouts || 0);
-    for (const effect of effects) {
-      if (StatusMod[effect]) rating *= StatusMod[effect](mech);
-    }
+    let rating = g_terrainRating(mech, g_terrainEffect(mech, floor.type), effects);
+    for (const effect of effects) rating *= g_statusEffect(mech, effect);
     return rating;
   }
   function weaponMod(mech) {
     const floor = g().portal.spire;
     const boss = floor && floor.boss;
-    const table = (boss && MONSTERS[boss]) || null;
     // 恶魔领主 / waygate 模式：武器亲和全按 1（与 nn(mech,true) 一致）
     const waygateFight = isWaygateFight();
     let rating = 0;
     for (let i = 0; i < (mech.hardpoint || []).length; i++) {
       const w = mech.hardpoint[i];
-      const base = waygateFight ? 1 : (table ? (table[w] != null ? table[w] : 1) : 1);
+      const base = (waygateFight || !boss) ? 1 : g_checkBossResist(boss, w);
       rating += weaponPower(mech, base);
     }
     return rating;
   }
-  function mechPower(mech) {
-    if (!mech || mech.size === 'collector') return 0;
+  // 不看「是不是搜集机」的战斗力（给搜集机挑底盘时做并列时的次要条件）
+  function mechPowerRaw(mech) {
     let rating = bodyMod(mech) * weaponMod(mech);
     rating *= sizeMod(mech, g().portal.spire && g().portal.spire.type);
-    // portal.js mechRating：infernal && blood.prepared>=3 才 ×1.25
     if (mech.infernal && prepared() >= 3) rating *= 1.25;
     return rating;
+  }
+  function mechPower(mech) {
+    if (!mech || isCol(mech)) return 0;
+    return mechPowerRaw(mech);
   }
   function isWaygateFight() {
     const glob = g();
@@ -337,13 +857,14 @@
     return out;
   }
 
-  function bestWeapon() {
-    if (isWaygateFight()) return 'flame'; // 任意均可
+  // list 里对当前 boss 效果最好的武器；waygate 恶魔领主战任意均可
+  function bestWeapon(list) {
+    list = list && list.length ? list : WEAPON;
+    if (isWaygateFight()) return list[0];
     const boss = g().portal.spire.boss;
-    const table = MONSTERS[boss] || {};
-    let best = WEAPON[0], bestV = -1;
-    for (const w of WEAPON) {
-      const v = table[w] != null ? table[w] : 0;
+    let best = list[0], bestV = -1;
+    for (const w of list) {
+      const v = boss ? g_checkBossResist(boss, w) : 1;
       if (v > bestV) { bestV = v; best = w; }
     }
     return best;
@@ -373,20 +894,70 @@
     return bestList[0] || { size, chassis: 'quad', equip: ['special'], hardpoint: [], infernal: false };
   }
 
+  // 战神：按游戏尺寸挑底盘 / 属性 / 武器。role = 逻辑尺寸（small/medium/large/titan/collector）
+  function bestMechWarlord(role) {
+    const col = role === 'collector';
+    const size = col ? 'minion' : realSize(role);
+    const p = prepared();
+    const slots = (col ? 0 : (SIZE_SLOTS[role] || 0)) + (p ? 1 : 0);
+    let equipSets;
+    if (col) {
+      equipSets = slots > 0 ? [['scavenger']] : [[]];
+    } else if (size === 'cyberdemon') {
+      equipSets = combinations(W_EQUIP.cyberdemon.slice(1), Math.max(0, slots - 1)).map(c => ['special'].concat(c));
+    } else {
+      const opts = W_EQUIP[size].filter(e => e !== 'scavenger');
+      equipSets = combinations(opts, slots);
+    }
+    let best = null, bestKey = null;
+    for (const chassis of W_CHASSIS[size]) {
+      const n = wHardpointCount(size, chassis);
+      const hp = [];
+      for (let i = 0; i < n; i++) hp.push(bestWeapon(wValidWeapons(size, chassis, i)));
+      let bestEq = null, bestEqV = -1;
+      for (const eq of equipSets) {
+        const m = { size, chassis, equip: eq, hardpoint: hp, infernal: false };
+        const v = col ? bodyMod(m) : mechPowerRaw(m);
+        if (v > bestEqV) { bestEqV = v; bestEq = m; }
+      }
+      if (!bestEq) continue;
+      const key = col ? [bestEqV, mechPowerRaw(Object.assign({}, bestEq, { equip: [] }))] : [bestEqV];
+      if (!best || key[0] > bestKey[0] || (key[0] === bestKey[0] && (key[1] || 0) > (bestKey[1] || 0))) {
+        best = bestEq; bestKey = key;
+      }
+    }
+    return best || { size, chassis: W_CHASSIS[size][0], equip: [], hardpoint: [], infernal: false };
+  }
+
+  const _bestMemo = { key: '', map: {} };
+  function bestMemoKey() {
+    const gl = g();
+    const sp = gl.portal.spire || {};
+    const wg = gl.portal.waygate || {};
+    return [!!isWarlord(), gl.stats && gl.stats.reset, sp.count, sp.type, sp.boss, Object.keys(sp.status || {}).sort().join(','),
+      prepared(), gl.portal.mechbay && gl.portal.mechbay.scouts, wg.on, wg.progress >= 100 ? 1 : 0, gl.tech && gl.tech.waygate].join('|');
+  }
   function bestMech(size) {
     size = size || 'titan';
+    const k = bestMemoKey();
+    if (_bestMemo.key !== k) { _bestMemo.key = k; _bestMemo.map = {}; }
+    if (!_bestMemo.map[size]) _bestMemo.map[size] = computeBestMech(size);
+    return JSON.parse(JSON.stringify(_bestMemo.map[size]));
+  }
+  function computeBestMech(size) {
+    if (isWarlord()) return bestMechWarlord(size);
     const body = bestBody(size);
     const w = bestWeapon();
     const n = SIZE_WEAPONS[size] || 0;
-    const mech = {
+    return {
       size,
       chassis: body.chassis,
       equip: body.equip.slice(),
       hardpoint: Array(n).fill(w),
       infernal: false
     };
-    return mech;
   }
+
 
   function ratingOf(mech, best) {
     const bp = mechPower(best);
@@ -433,6 +1004,8 @@
     topUpLogQuietMs: 15000, // 无进展时日志节流
     // 搜集机铺满（默认开）：开着时持续补本层最优 collector；关掉后改攻略/补泰坦
     autoCollectorFill: true,
+    // 黑暗战神：搜集 = 清道夫魔仆，产量只有 ×0.1 且价格高，默认不造；要的话在面板里勾「搜集机铺满」
+    warlordCollectors: false,
     // 泰坦补给不足时：先造搜集机；舱位不够一台泰坦时，只拆出刚好够 1 台泰坦的空位再造 1 台
     collectorBuffer: true,
     topUpCyclesPerTick: 8, // 每 watch 周期最多「拆+造」循环次数
@@ -500,8 +1073,8 @@
   }
 
   function sameConfigAsBest(m) {
-    if (!m || m.size === 'collector') return false;
-    const best = bestMech(m.size);
+    if (!m || isCol(m)) return false;
+    const best = bestMech(kitSize(m));
     if (m.chassis !== best.chassis) return false;
     const hp = m.hardpoint || [];
     const bhp = best.hardpoint || [];
@@ -515,31 +1088,31 @@
   /** 相对本层最优：rating >= nearOptimalRatio，或配置与最优完全一致 */
   function isNearOptimal(m) {
     if (!CFG.protectNearOptimal) return false;
-    if (!m || m.size === 'collector') return true;
+    if (!m || isCol(m)) return true;
     if (sameConfigAsBest(m)) return true;
-    const best = bestMech(m.size);
+    const best = bestMech(kitSize(m));
     const r = ratingOf(m, best);
     return r >= (CFG.nearOptimalRatio || 0.99);
   }
 
   function matchFilters(m, filters) {
     if (isProtectedInfernal(m)) return false;
-    if (m.size === 'collector' && m.infernal && !CFG.scrapInfernalCollectors) return false;
+    if (isCol(m) && m.infernal && !CFG.scrapInfernalCollectors) return false;
     // 默认：已达相对最优的不进解体名单（可 filters.ignoreNearOptimal=true 强制）
     const protectNear = (filters.protectNearOptimal != null) ? !!filters.protectNearOptimal : CFG.protectNearOptimal;
     // 搜集机没有战斗效率，isNearOptimal 恒为真；只有明确选了「尺寸=搜集」才把它们放进名单（含地狱化搜集，受 scrapInfernalCollectors 约束）
-    const explicitCollector = m.size === 'collector' && filters.size === 'collector';
+    const explicitCollector = isCol(m) && filters.size === 'collector';
     if (protectNear && !filters.ignoreNearOptimal && !explicitCollector && isNearOptimal(m)) return false;
     if (filters.allNonInfernal) return !m.infernal;
-    if (filters.size && m.size !== filters.size) return false;
+    if (filters.size && kitSize(m) !== filters.size) return false;
     if (filters.chassis && m.chassis !== filters.chassis) return false;
     if (filters.weapon) {
       const has = (m.hardpoint || []).includes(filters.weapon);
       if (!has) return false;
     }
     if (filters.effBelow != null && filters.effBelow !== '') {
-      const best = bestMech(m.size === 'collector' ? 'titan' : m.size);
-      const r = m.size === 'collector' ? 1 : ratingOf(m, best);
+      const best = bestMech(isCol(m) ? 'titan' : kitSize(m));
+      const r = isCol(m) ? 1 : ratingOf(m, best);
       if (!(r < Number(filters.effBelow))) return false;
     }
     const any = filters.allNonInfernal || filters.size || filters.chassis || filters.weapon || (filters.effBelow != null && filters.effBelow !== '');
@@ -570,7 +1143,7 @@
       const m = mb.mechs[id];
       if (!m) continue;
       if (isProtectedInfernal(m)) continue;
-      if (m.size === 'collector' && m.infernal && !CFG.scrapInfernalCollectors) continue;
+      if (isCol(m) && m.infernal && !CFG.scrapInfernalCollectors) continue;
       if (CFG.protectNearOptimal && !opts.ignoreNearOptimal && isNearOptimal(m)) { skippedNear++; continue; }
       const ref = mechRefund(m.size, m.infernal);
       const sz = mechSpace(m.size);
@@ -835,7 +1408,7 @@
 
   /** 搜集机补给效率（对齐 portal.js mechCollect：base×地形×状态） */
   function collectorRate(mech) {
-    if (!mech || mech.size !== 'collector') return 0;
+    if (!mech || !isCol(mech)) return 0;
     const base = mech.infernal ? 31.25 : 25;
     return base * bodyMod(mech);
   }
@@ -846,13 +1419,13 @@
   }
   /** 拆搜集机时的候选资格 */
   function isScrapableCollector(m) {
-    if (!m || m.size !== 'collector') return false;
+    if (!m || !isCol(m)) return false;
     if (m.infernal && !CFG.scrapInfernalCollectors) return false;
     return true;
   }
   /** 战斗型地狱化机甲受保护（不含搜集机） */
   function isProtectedInfernal(m) {
-    return !!(CFG.protectInfernal && m && m.infernal && m.size !== 'collector');
+    return !!(CFG.protectInfernal && m && m.infernal && !isCol(m));
   }
   /**
    * 本次造搜集机用不用地狱化。
@@ -900,7 +1473,7 @@
     }
     if ((CFG.infernalCollectorMode || 'auto') !== 'upgrade') { out.reason = 'mode'; return out; }
     if (!infernalUnlocked()) { out.reason = 'locked'; return out; }
-    if (!CFG.autoCollectorFill) { out.reason = 'fill-off'; return out; }
+    if (!colFill()) { out.reason = 'fill-off'; return out; }
     if (shouldPreferTitanOverCollector()) { out.reason = 'supply-near-full'; return out; }
     const lim = Math.max(0, maxN == null ? (CFG.infernalUpgradePerTick || 10) : maxN);
     const keep = supplyMax() * Math.max(0, Number(CFG.infernalUpgradeKeepRatio) || 0);
@@ -923,7 +1496,7 @@
       if (!set.ok) { out.reason = 'blueprint: ' + set.error; break; }
       setBlueprintInfernal(true);
       const bp = liveBlueprint();
-      if (!bp || bp.size !== 'collector' || !bp.infernal) { setBlueprintInfernal(false); out.reason = 'blueprint-mismatch'; break; }
+      if (!bp || !isCol(bp) || !bp.infernal) { setBlueprintInfernal(false); out.reason = 'blueprint-mismatch'; break; }
       const sc = doScrapIds([cand.id], { ignoreNearOptimal: true });
       if (!sc.n) { setBlueprintInfernal(false); out.reason = 'scrap-fail'; break; }
       const r = buildOne();
@@ -1046,7 +1619,7 @@
    * - 补给近满（要烧补给造泰坦，舱位被搜集占满时也必须拆）
    */
   function allowScrapCollectorsForTitan() {
-    return !!CFG.collectorBuffer || shouldPreferTitanOverCollector();
+    return colBuf() || shouldPreferTitanOverCollector();
   }
   function setSupplyNearFullRatio(n) {
     let v = Number(n);
@@ -1059,7 +1632,7 @@
   }
 
   function listCollectors(nonInfernalOnly) {
-    return mechs().filter((m) => m.size === 'collector' && !(nonInfernalOnly && m.infernal));
+    return mechs().filter((m) => isCol(m) && !(nonInfernalOnly && m.infernal));
   }
   /** 可拆搜集机，按补给产量升序（同配置时普通 25 < 地狱化 31.25 → 普通先拆）；产量相同普通优先 */
   function listScrapCollectors() {
@@ -1295,7 +1868,7 @@
         return out;
       }
       // 有宝石、缺补给：开缓冲 → 在预留下造搜集机（补给近满则不造搜集）
-      if (CFG.collectorBuffer) {
+      if (colBuf()) {
         if (shouldPreferTitanOverCollector()) {
           out.action = 'prefer-titan-supply-full';
           out.supplyRatio = supplyRatio();
@@ -1380,7 +1953,7 @@
       log(`[换装] ②解体效率<${thr}：${scrap.n || 0} 台（跳过相对最优 ${scrap.skippedNear || 0}）→ 机甲 ${scrap.mechsBefore}→${scrap.mechsAfter}；灵魂宝石 ${Math.floor((liveSoulGem()||{}).amount||0)}；补给 ${Math.floor((livePurifier()||{}).supply||0)}；机库 ${(liveMechbay()||{}).bay}/${(liveMechbay()||{}).max}`);
 
       // 3. 补装：搜集机铺满 → collector（受 Soul 预留 / 补给近满则改泰坦）；否则泰坦
-      if (CFG.autoCollectorFill && !shouldPreferTitanOverCollector()) {
+      if (colFill() && !shouldPreferTitanOverCollector()) {
         const mech = bestMech('collector');
         const set = setBlueprint(mech);
         out.steps.blueprint = { set, mech: { size: mech.size, chassis: mech.chassis, hardpoint: (mech.hardpoint || []).slice(), equip: (mech.equip || []).slice() } };
@@ -1501,7 +2074,7 @@
     const divertToTitan = shouldPreferTitanOverCollector();
     out.supplyRatio = supplyRatio();
     out.divertToTitan = !!divertToTitan;
-    if (CFG.autoCollectorFill && !divertToTitan) {
+    if (colFill() && !divertToTitan) {
       const plan = topUpPlan('collector');
       out.plan = plan;
       if (plan.want <= 0) {
@@ -1537,7 +2110,7 @@
       }
       return out;
     }
-    if (CFG.autoCollectorFill && divertToTitan) {
+    if (colFill() && divertToTitan) {
       const now = Date.now();
       if (now - lastTopUpLogAt >= (CFG.topUpLogQuietMs || 15000)) {
         lastTopUpLogAt = now;
@@ -1671,6 +2244,7 @@
 
   function setAutoCollectorFill(on) {
     CFG.autoCollectorFill = !!on;
+    if (isWarlord()) CFG.warlordCollectors = !!on;
     if (CFG.autoCollectorFill) {
       topUpFollowing = !!(CFG.autoRegear && CFG.autoTopUp);
       log('搜集机铺满：开');
@@ -1887,7 +2461,7 @@
     const list = mechs();
     let n = 0;
     for (const m of list) {
-      if (!m || m.size === 'collector') continue;
+      if (!m || isCol(m)) continue;
       n += mechSpace(m.size);
     }
     return n;
@@ -2222,6 +2796,18 @@
     n = Math.floor(Number(n) || 0);
     return n.toLocaleString('zh-CN');
   }
+  // 战神模式：面板静态文字换成恶魔用语（一次性，面板创建后调用）
+  function warlordizePanel(root) {
+    if (!isWarlord() || !root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((n) => { const v = wz(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; });
+    root.querySelectorAll('[title],[data-smk-help]').forEach((e) => {
+      if (e.title) e.title = wz(e.title);
+      if (e.dataset && e.dataset.smkHelp) e.dataset.smkHelp = wz(e.dataset.smkHelp);
+    });
+  }
   function refreshSpireFourStatus() {
     const el = document.getElementById('smk-spire-four-status');
     if (!el) return;
@@ -2244,11 +2830,11 @@
         ? '主脚本：已屏蔽四件套自动建造与智能供电'
         : '主脚本：未检测到开关，已用供电回写接管')
       : '主脚本：未接管';
-    el.innerHTML =
+    el.innerHTML = wz(
       `空气净化器 ${snap.purifierOn}/${snap.purifierCount}　登陆点 ${snap.portOn}/${snap.portCount}　登陆营地 ${snap.campOn}/${snap.campCount}　机甲舱 ${snap.mechbayOn}/${snap.mechbayCount}` +
       `<br>支援 ${snap.supportMax}（机甲舱预留 ${plan.on.mechbay}，补给用 ${plan.on.port + plan.on.camp}）　补给上限 ${formatInt((livePurifier()||{}).sup_max)}（规划 ${formatInt(plan.targetSupMax)}）` +
       `<br>下一步：${nextZh}${costBits}` +
-      `<br>${filter}　${vollch}`;
+      `<br>${filter}　${vollch}`);
   }
 
 
@@ -2258,7 +2844,7 @@
   function log(msg) {
     const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     if (logEl) {
-      logEl.textContent = `[${t}] ${msg}\n` + logEl.textContent;
+      logEl.textContent = `[${t}] ${wz(msg)}\n` + logEl.textContent;
     }
     try { console.log('[尖塔机甲工具箱]', msg); } catch (e) {}
   }
@@ -2289,13 +2875,13 @@
     const soul = liveSoulGem();
     const sp = liveSpire() || {};
     const list = mechs();
-    const size = (mb.blueprint && mb.blueprint.size) || 'titan';
+    const size = (mb.blueprint && mb.blueprint.size) ? kitSize(mb.blueprint) : 'titan';
     const best = bestMech(size === 'collector' ? 'titan' : size);
     let sum = 0, bad = 0, near = 0, infCombat = 0, infProtected = 0;
     const rows = [];
     for (const m of list) {
-      if (m.size === 'collector') continue;
-      const r = ratingOf(m, bestMech(m.size));
+      if (isCol(m)) continue;
+      const r = ratingOf(m, bestMech(kitSize(m)));
       sum += r;
       if (m.infernal) infCombat++;
       // v1.6.0：受保护的地狱化战斗机甲不算「可拆劣机」（它们永远不会被拆）
@@ -2309,9 +2895,9 @@
     const qMech = listHellMechQueue().length;
     const qobj = liveQueue();
     const qLen = (qobj && qobj.queue || []).length;
-    const infCols = list.filter(m => m.size === 'collector' && m.infernal).length;
-    const allCols = list.filter(m => m.size === 'collector').length;
-    statsEl.innerHTML =
+    const infCols = list.filter(m => isCol(m) && m.infernal).length;
+    const allCols = list.filter(m => isCol(m)).length;
+    statsEl.innerHTML = wz(
       `第${sp.count ?? '?'}层 ${zhType(sp.type)||'?'}　首领 ${zhBoss(sp.boss)||'?'}　属性 ${zhStatusList(sp.status)}　进度 ${(sp.progress||0).toFixed(2)}%　剩余 ${sp.time||'?'}<br>` +
       `机库 ${mb.bay}/${mb.max}　台数 ${list.length}（相对最优≈${near} / 可拆劣机≈${bad}${infCombat ? ' / 地狱化战斗 ' + infCombat + (infProtected ? '（受保护）' : '') : ''}）均效 ${avg}%　建造队列 ${qLen}（机甲项 ${qMech}）` +
       (wg ? ` <b style="color:#f66">恶魔领主战斗中，自动换装已暂停</b>` : '') +
@@ -2322,10 +2908,10 @@
       (CFG.regearFillMode === 'count' ? `×${CFG.regearCount}` : '') +
       `　相对最优不拆：${CFG.protectNearOptimal ? '开≥'+CFG.nearOptimalRatio : '关'}` +
       `　持续补队：${(CFG.autoRegear && CFG.autoTopUp) ? '开' : '关'}${topUpFollowing ? '（跟进中）' : ''}` +
-      `　搜集铺满：${CFG.autoCollectorFill ? '开' : '关'}　缓冲：${CFG.collectorBuffer ? '开' : '关'}` +
+      `　搜集铺满：${colFill() ? '开' : '关'}　缓冲：${colBuf() ? '开' : '关'}` +
       `　灵魂宝石预留：${CFG.soulGemTitanReserve > 0 ? ('×'+CFG.soulGemTitanReserve+'台泰坦(≥'+soulGemReserveFloor()+')') : '关'}` +
       `　地狱化搜集：${zhInfMode(CFG.infernalCollectorMode)}${infernalUnlocked() ? '' : '（未解锁）'} 现有 ${infCols}/${allCols} 可拆：${CFG.scrapInfernalCollectors ? '是' : '否'}` +
-      `　补给近满：${CFG.supplyNearFullRatio > 0 ? ('≥'+(CFG.supplyNearFullRatio*100)+'% 现'+(supplyRatio()*100).toFixed(0)+'%'+(isSupplyNearFull()?'→改泰坦':'')) : '关'}`;
+      `　补给近满：${CFG.supplyNearFullRatio > 0 ? ('≥'+(CFG.supplyNearFullRatio*100)+'% 现'+(supplyRatio()*100).toFixed(0)+'%'+(isSupplyNearFull()?'→改泰坦':'')) : '关'}`);
     } catch (e) {
       try { console.warn('[尖塔机甲工具箱] 刷新状态失败', e); } catch (e2) {}
     }
@@ -2376,7 +2962,7 @@
     if (mode) CFG.regearFillMode = mode.value || 'bay';
     if (count) CFG.regearCount = Math.max(0, parseInt(count.value, 10) || 0);
     if (top) CFG.autoTopUp = !!top.checked;
-    if (col) CFG.autoCollectorFill = !!col.checked;
+    if (col) { CFG.autoCollectorFill = !!col.checked; if (isWarlord()) CFG.warlordCollectors = !!col.checked; }
     if (buf) CFG.collectorBuffer = !!buf.checked;
     if (reserve) CFG.soulGemTitanReserve = Math.max(0, parseInt(reserve.value, 10) || 0);
     const near = document.getElementById('smk-supply-near');
@@ -2576,7 +3162,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     function show(e, text, title, pin) {
       if (!text) return;
       const d = tipEl();
-      d.innerHTML = (title ? `<div class="smk-tip-h">${esc(title)}</div>` : '') + `<div>${esc(text)}</div>`
+      d.innerHTML = (title ? `<div class="smk-tip-h">${esc(wz(title))}</div>` : '') + `<div>${esc(wz(text))}</div>`
         + (pin ? '<div class="smk-tip-f">已固定 · 点空白处关闭</div>' : '');
       d.classList.toggle('pinned', !!pin);
       d.style.display = 'block';
@@ -2660,7 +3246,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     }
     injectStyle();
     panel = el('div', { id: 'spire-mech-kit' });
-    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.7.0</div>`;
+    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.8.0</div>`;
     statsEl = el('div', { id: 'smk-stats', class: 'smk-stats' });
     panel.appendChild(statsEl);
 
@@ -2671,9 +3257,9 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     row1.appendChild(document.createTextNode('尺寸'));
     row1.appendChild(select('smk-size', [['', '（不限）'], ...SIZE.map(s => [s, zhSize(s)])], ''));
     row1.appendChild(document.createTextNode('底盘'));
-    row1.appendChild(select('smk-chassis', [['', '（不限）'], ...CHASSIS.map(s => [s, zhChassis(s)])], ''));
+    row1.appendChild(select('smk-chassis', [['', '（不限）'], ...chassisChoices().map(s => [s, zhChassis(s)])], ''));
     row1.appendChild(document.createTextNode('含武器'));
-    row1.appendChild(select('smk-weapon', [['', '（不限）'], ...WEAPON.map(s => [s, zhWeapon(s)])], ''));
+    row1.appendChild(select('smk-weapon', [['', '（不限）'], ...weaponChoices().map(s => [s, zhWeapon(s)])], ''));
     row1.appendChild(document.createTextNode('效率<'));
     const eff = el('input', { id: 'smk-eff', type: 'number', step: '0.05', min: '0', max: '1', value: '', placeholder: '如 0.7，空=不限', style: { width: '88px' } });
     row1.appendChild(eff);
@@ -2724,7 +3310,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     row3.appendChild(select('smk-regear-mode', [['bay', '填满机库'], ['count', '固定数量']], CFG.regearFillMode));
     row3.appendChild(el('input', { id: 'smk-regear-count', type: 'number', min: '0', value: String(CFG.regearCount), style: { width: '56px' }, title: '仅在「固定数量」模式下使用' }));
     row3.appendChild(el('label', null, `<input type="checkbox" id="smk-topup" ${CFG.autoTopUp ? 'checked' : ''}> 持续补队`));
-    row3.appendChild(el('label', null, `<input type="checkbox" id="smk-collector-fill" ${CFG.autoCollectorFill ? 'checked' : ''}> 搜集机铺满`));
+    row3.appendChild(el('label', null, `<input type="checkbox" id="smk-collector-fill" ${(isWarlord() ? CFG.warlordCollectors : CFG.autoCollectorFill) ? 'checked' : ''}> 搜集机铺满`));
     row3.appendChild(el('label', null, `<input type="checkbox" id="smk-collector-buf" ${CFG.collectorBuffer ? 'checked' : ''}> 搜集缓冲`));
     row3.appendChild(document.createTextNode('预留泰坦×'));
     row3.appendChild(el('input', { id: 'smk-soul-reserve', type: 'number', min: '0', step: '1', value: String(CFG.soulGemTitanReserve), style: { width: '48px' }, title: '造搜集机后须剩够 N 台泰坦的灵魂宝石；0 为关闭' }));
@@ -2765,6 +3351,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     stylePanel();
     addTipsAndHelp();
     installKitTips();
+    warlordizePanel(panel);
     placePanel();
     installCollapse();
 
@@ -2772,8 +3359,8 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
       const f = readFilters();
       const hit = previewScrap(f);
       log(`预览匹配 ${hit.length} 台：` + hit.slice(0, 12).map(m => {
-        const best = bestMech(m.size === 'collector' ? 'titan' : m.size);
-        const r = m.size === 'collector' ? '-' : (ratingOf(m, best) * 100).toFixed(0) + '%';
+        const best = bestMech(isCol(m) ? 'titan' : kitSize(m));
+        const r = isCol(m) ? '-' : (ratingOf(m, best) * 100).toFixed(0) + '%';
         return `#${m.id + 1} ${m.infernal ? '地狱化' : ''}${zhSize(m.size)}/${zhChassis(m.chassis)}/${zhWeapon((m.hardpoint || [])[0]) || '-'}(${r})`;
       }).join('；') + (hit.length > 12 ? '…' : ''));
       refreshStats();
@@ -2802,7 +3389,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
 
     document.getElementById('smk-fill').onclick = () => {
       const mode = document.getElementById('smk-mode').value;
-      const size = mode === 'blueprint' ? ((liveBlueprint()||{}).size) : document.getElementById('smk-bsize').value;
+      const size = mode === 'blueprint' ? kitSize(liveBlueprint() || {}) : document.getElementById('smk-bsize').value;
       const n = fillBayCount(size);
       document.getElementById('smk-count').value = String(Math.max(1, n));
       log(`按尺寸 ${zhSize(size)} 估算可再建 ${n} 台（机库空位 ${(liveMechbay().max - liveMechbay().bay)}）`);
@@ -2947,7 +3534,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     setAuto(CFG.autoScrap);
     setAutoRegear(CFG.autoRegear);
     setAutoSpireFour(CFG.autoSpireFour);
-    log('尖塔机甲工具箱 v1.7.0 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
+    log('尖塔机甲工具箱 v1.8.0 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
     window.SpireMechKit = {
       CFG, previewScrap, doScrapIds, setBlueprint, buildOrQueue, bestMech, mechPower, ratingOf,
       refreshStats, isWaygateFight, clearMechQueue, listHellMechQueue, runRegearPipeline, buildOne,

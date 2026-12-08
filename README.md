@@ -6,7 +6,7 @@
 
 安装和自动更新都走 `https://scripts.fengbujue.com/`（Cloudflare Worker 镜像，国内比 GitHub raw 更容易打开）。脚本头里的 `@updateURL` / `@downloadURL` 也指向这里。
 
-- **Evolve 自动化（简体中文版）** `3.3.1.152-zh.13`：[安装脚本](https://scripts.fengbujue.com/evolve_automation_zh.user.js)（[更新检查](https://scripts.fengbujue.com/evolve_automation_zh.meta.js)）
+- **Evolve 自动化（简体中文版）** `3.3.1.152-zh.14`：[安装脚本](https://scripts.fengbujue.com/evolve_automation_zh.user.js)（[更新检查](https://scripts.fengbujue.com/evolve_automation_zh.meta.js)）
 - **尖塔机甲工具箱** `1.7.0`：[安装脚本](https://scripts.fengbujue.com/spire-mech-kit.user.js)（[更新检查](https://scripts.fengbujue.com/spire-mech-kit.meta.js)）
 - **尖塔灵魂石工具箱** `1.2.3`：[安装脚本](https://scripts.fengbujue.com/soul-gem-kit.user.js)（[更新检查](https://scripts.fengbujue.com/soul-gem-kit.meta.js)）
 - **禁食工具箱** `1.0.2`：[安装脚本](https://scripts.fengbujue.com/fasting-kit.user.js)（[更新检查](https://scripts.fengbujue.com/fasting-kit.meta.js)）
@@ -24,6 +24,14 @@ GitHub raw 备份：[主脚本](https://raw.githubusercontent.com/FengBujue0104/
 ## 说明
 
 中文主脚本基于 [Vollch/Evolve-Automation](https://github.com/Vollch/Evolve-Automation) 3.3.1.152，界面汉化并统一了外观。设置键和导入导出格式与原版兼容，已有设置可以照常导入。zh.12、机甲 1.6.2、灵魂石 1.2.3、禁食 1.0.2 只在脚本头增加了 `evolve.fengbujue.com` 的匹配，功能和上一版相同。
+
+### zh.14 更新（2026-12-08）
+
+- **黑暗战神：自动献祭**（地狱设置 →「邪恶王座：献祭与技能点」）：默认开启。邪恶王座上有被捕获的指挥官时，每个 tick 点一次王座献祭一位（新种族 +1 技能点，已吸收过的种族不给点）。
+- **黑暗战神：自动分配技能点**（同上）：默认关闭。没有待献祭指挥官且有技能点时，进入加点模式，按「加点方案」（经济优先 / 战斗优先 / 自定义顺序）给 14 个可加点的建筑 +1 级，先全部加到 2 级再 3 级……直到「每座建筑最高加到几级」；加完立刻退出加点模式，不会误扣点。加点本身不花资源。
+- **许愿详情面板**：超自然标签页「小愿望」「大愿望」标题右侧新增「详」按钮，点开常驻面板（与永恒立柱同款）：冷却与剩余天数、脚本自动许的愿、已累计效果、一次性结果、每种愿望的可能结果和概率（当前抽不到的会标灰，已得到的一次性结果标「✕」）、最近 10 次许愿结果（只记录装了脚本之后在本浏览器里点的愿望，新一局自动清空）。
+- **修复：黑暗战神会被自动政府切到公司官僚主义**：战神开局科技里带着 `gov_corp`、`gov_fed`、`gov_soc`、`gov_theo`，脚本只看科技是否解锁，所以选了公司官僚主义就去点；游戏界面其实只允许专制主义、魔法统治（有科技时）和许愿得到的独裁者。现在战神模式下脚本只会尝试这三种，设置里选的政体都不可用时退回专制主义，并且点之前会检查政体窗口里真的有这个按钮。
+- **独裁者政体**：脚本以前把它写死为未解锁。现在许愿获得后会被识别，可在政体下拉里选择；新增默认开启的「保留许愿获得的独裁者政体」，当前是独裁者时自动政府不会把它换掉。
 
 ### zh.13 / 机甲 1.7.0 更新（2026-12-03）
 

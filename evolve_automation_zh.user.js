@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Evolve 自动化（简体中文版）
 // @namespace    evolve-automation-zh
-// @version      3.3.1.152-zh.13
+// @version      3.3.1.152-zh.14
 // @description  Vollch Evolve-Automation 的简体中文版：界面汉化、游戏外观统一、主界面圆点开关、微软雅黑字体。zh.13 起修复仙女座船员上限、科学家/拾荒者分配、知识墙临时换政体与总督；设置可互相导入。
 // @author       Fafnir
 // @author       TMVictor
@@ -4575,7 +4575,8 @@
     var GovernmentManager = {
         Types: {
             anarchy: {id: "anarchy", isUnlocked: () => false, selectable: false},
-            dictator: {id: "dictator", isUnlocked: () => false, selectable: false},
+            // [zh.14] 独裁者只有许愿（大愿望「强化」）获得后才可选（游戏源码 civics.js：race.wish && wishStats.gov）
+            dictator: {id: "dictator", isUnlocked: () => Boolean(game.global.race['wish'] && game.global.race['wishStats']?.gov)},
             autocracy: {id: "autocracy", isUnlocked: () => true},
             democracy: {id: "democracy", isUnlocked: () => true},
             oligarchy: {id: "oligarchy", isUnlocked: () => true},
@@ -4586,6 +4587,23 @@
             technocracy: {id: "technocracy", isUnlocked: () => haveTech("govern", 3)},
             federation: {id: "federation", isUnlocked: () => haveTech("gov_fed")},
             magocracy: {id: "magocracy", isUnlocked: () => haveTech("gov_mage")},
+        },
+
+        // [zh.14] 游戏政体窗口的实际规则（civics.js drawGovModal）：黑暗战神（warlord）下只有 专制主义、
+        // 魔法主义（gov_mage）、许愿获得的独裁者 可选，其余按钮根本不会渲染。
+        // 但战神开局（portal.js warlordSetup）会把 gov_corp / govern 3 / gov_theo / q_factory 等科技全部置位，
+        // 脚本里只看科技的 isUnlocked() 会误判为"可选"，再用 Vue 方法 setGov() 直接调用，就绕过了界面限制。
+        WARLORD_ALLOWED: ["autocracy", "magocracy", "dictator"],
+
+        isAllowed(id) {
+            let type = this.Types[id];
+            if (!type || id === "anarchy" || !type.isUnlocked()) {
+                return false;
+            }
+            if (game.global.race['warlord'] && !this.WARLORD_ALLOWED.includes(id)) {
+                return false;
+            }
+            return true;
         },
 
         isUnlocked() {
@@ -4607,10 +4625,18 @@
             if (this.currentGovernment() === government || WindowManager.isOpen()) {
                 return;
             }
+            // [zh.14] 游戏不会给出的政体（如战神下的公司官僚主义）一律不尝试
+            if (!this.isAllowed(government)) {
+                return;
+            }
 
             let optionsNode = document.querySelector("#govType button");
             let title = game.loc('civics_government_type');
             WindowManager.openModalWindowWithCallback(optionsNode, title, () => {
+                // [zh.14] 再核对一次：窗口里确实有这个政体的按钮才切换（游戏的 setGov 本身不做校验）
+                if (!document.querySelector(`#govModal button[data-gov="${government}"]`)) {
+                    return;
+                }
                 GameLog.logSuccess("special", `Revolution! Government changed to ${game.loc("govern_" + government)}.`, ['events', 'major_events']);
                 getVueById('govModal')?.setGov(government);
             });
@@ -7467,6 +7493,12 @@
             hellAttractorBottomThreat: 6000,
             warlordHandleFortress: true,
             warlordMinimumMinions: 1000,
+            // [zh.14] 黑暗战神：邪恶王座自动献祭 + 技能点自动分配
+            warlordAutoSacrifice: true,
+            warlordAutoSkill: false,
+            warlordSkillPlan: "eco",
+            warlordSkillCustom: "",
+            warlordSkillMaxRank: 5,
         }
 
         applySettings(def, reset);
@@ -7534,6 +7566,8 @@
             govFinal: GovernmentManager.Types.technocracy.id,
             govSpace: GovernmentManager.Types.corpocracy.id,
             govGovernor: "none",
+            // [zh.14] 许愿获得独裁者后保留，不被自动政体换掉
+            govKeepDictator: true,
             // [zh.13] 知识墙
             govKnowledgeWall: true,
             govWallTechnocracy: true,
@@ -9219,7 +9253,8 @@
         }
         let need = wall.k;
         let canGov = settings.govWallTechnocracy && curGov !== "technocracy" && !game.global.race['warlord']
-                     && GovernmentManager.Types.technocracy.isUnlocked() && GovernmentManager.isEnabled();
+                     && !(settings.govKeepDictator && curGov === "dictator")
+                     && GovernmentManager.isAllowed("technocracy") && GovernmentManager.isEnabled();
         let costTechno = Math.round(need * KW_TECHNO);
         let restoreCost = settings.govWallRestore && curBg !== "none" ? kwFireCost(1) : 0;
         let firesNeeded = restoreCost > 0 ? 2 : 1;
@@ -9271,12 +9306,25 @@
 
         // Change government
         if (GovernmentManager.isEnabled() && !kw.holdGov) {
-            if (settings.govSpace !== "none" && haveTech("q_factory") && GovernmentManager.Types[settings.govSpace].isUnlocked()) {
-                GovernmentManager.setGovernment(settings.govSpace);
-            } else if (settings.govFinal !== "none" && GovernmentManager.Types[settings.govFinal].isUnlocked()) {
-                GovernmentManager.setGovernment(settings.govFinal);
-            } else if (settings.govInterim !== "none" && GovernmentManager.Types[settings.govInterim].isUnlocked()) {
-                GovernmentManager.setGovernment(settings.govInterim);
+            let curGovNow = GovernmentManager.currentGovernment();
+            let gm = GovernmentManager;
+            let wantGov = null;
+            if (settings.govKeepDictator && curGovNow === "dictator") {
+                // [zh.14] 许愿得到的独裁者：保留，不自动换掉
+            } else if (settings.govSpace !== "none" && haveTech("q_factory") && gm.isAllowed(settings.govSpace)) {
+                wantGov = settings.govSpace;
+            } else if (settings.govFinal !== "none" && gm.isAllowed(settings.govFinal)) {
+                wantGov = settings.govFinal;
+            } else if (settings.govInterim !== "none" && gm.isAllowed(settings.govInterim)) {
+                wantGov = settings.govInterim;
+            } else if (game.global.race['warlord']) {
+                // [zh.14] 黑暗战神：设置里选的政体都不可用时，退回战神唯一的常规政体——专制主义（独裁者已在上面保留）
+                if (curGovNow !== "autocracy" && curGovNow !== "dictator" && curGovNow !== "magocracy") {
+                    wantGov = "autocracy";
+                }
+            }
+            if (wantGov) {
+                gm.setGovernment(wantGov);
             }
         }
 
@@ -9531,6 +9579,127 @@
 
         m.launchCampaign(currentTarget.id);
     }
+
+    // ===================== [zh.14] 黑暗战神：邪恶王座 =====================
+    // 游戏源码（portal.js throne.action）：
+    //  - 有已捕获的指挥官（throne.hearts）时，点王座 = 献祭并吞噬第一颗心脏：吸收该种族（absorbRace，狂热特质 0.25 级），
+    //    若该种族是第一次吸收则 throne.points++；吸收总数 13/33/43/53 触发解锁/成就。
+    //  - 没有指挥官且 points>0 时，点王座 = 切换"技能点分配模式"（throne.skill）；
+    //    模式开启时点任一 rank<5 的建筑 = points-- 且 rank++（不花资源），rank 已满的建筑则照常建造。
+    const WARLORD_SKILL_IDS = {
+        incinerator: "WastelandIncinerator", warehouse: "WastelandWarehouse", hovel: "WastelandHovel",
+        hell_casino: "WastelandHellCasino", twisted_lab: "WastelandTwistedLab", demon_forge: "WastelandDemonForge",
+        hell_factory: "WastelandHellFactory", pumpjack: "WastelandPumpjack", dig_demon: "WastelandDigDemon",
+        tunneler: "WastelandTunneler", brute: "WastelandBrute", minions: "BadlandsMinions",
+        reaper: "BadlandsReaper", corpse_pile: "BadlandsCorpsePile",
+    };
+    const WARLORD_SKILL_PLANS = {
+        eco: ["twisted_lab", "incinerator", "hovel", "warehouse", "pumpjack", "demon_forge", "hell_factory", "dig_demon", "tunneler", "hell_casino", "minions", "brute", "reaper", "corpse_pile"],
+        war: ["minions", "brute", "reaper", "corpse_pile", "incinerator", "twisted_lab", "hovel", "pumpjack", "warehouse", "tunneler", "demon_forge", "dig_demon", "hell_factory", "hell_casino"],
+    };
+
+    function warlordSkillOrder() {
+        let base = WARLORD_SKILL_PLANS.eco;
+        if (settings.warlordSkillPlan === "war") {
+            return WARLORD_SKILL_PLANS.war.slice();
+        }
+        if (settings.warlordSkillPlan === "custom") {
+            let custom = String(settings.warlordSkillCustom || "").split(/[\s,，、;；]+/).map(x => x.trim()).filter(x => WARLORD_SKILL_IDS[x]);
+            let seen = new Set(custom);
+            return custom.concat(base.filter(x => !seen.has(x)));
+        }
+        return base.slice();
+    }
+
+    // 返回下一个要加点的建筑 id（先把所有建筑加到 2 级，再 3 级……），没有可加的返回 null
+    function warlordNextSkillTarget() {
+        let order = warlordSkillOrder();
+        let maxRank = Math.max(2, Math.min(5, Math.floor(Number(settings.warlordSkillMaxRank) || 5)));
+        for (let tier = 2; tier <= maxRank; tier++) {
+            for (let id of order) {
+                let st = game.global.portal?.[id];
+                let b = buildings[WARLORD_SKILL_IDS[id]];
+                if (st && (st.rank || 1) < tier && st.rank < 5 && b && b.isUnlocked()) {
+                    return id;
+                }
+            }
+        }
+        return null;
+    }
+
+    function autoWarlordThrone() {
+        if (!game.global.race['warlord']) {
+            return;
+        }
+        // 注意：游戏可能整体替换 global 对象，所以动作之后一律重新取，不缓存引用
+        const getThrone = () => game.global.portal?.throne;
+        let throne = getThrone();
+        let tb = buildings.WastelandThrone;
+        if (!throne || !tb || !tb.isUnlocked()) {
+            return;
+        }
+
+        // 1) 献祭：一次一位指挥官
+        if (throne.hearts.length > 0) {
+            if (!settings.warlordAutoSacrifice) {
+                return;
+            }
+            let heart = throne.hearts[0];
+            let isNew = !game.global.race.absorbed.includes(heart);
+            let before = game.global.race.absorbed.length;
+            let heartsBefore = throne.hearts.length;
+            tb.vue.action();
+            let t2 = getThrone();
+            if (t2 && (t2.hearts.length !== heartsBefore || t2.hearts[0] !== heart || game.global.race.absorbed.length !== before)) {
+                let name = game.races[heart]?.name ?? heart;
+                GameLog.logSuccess("special", `献祭指挥官「${name}」，吞噬心脏（已吸收 ${game.global.race.absorbed.length} 个种族${isNew ? "，+1 技能点" : "，该种族已吸收过，无技能点"}）。`, ['progress']);
+            }
+            return;
+        }
+
+        // 2) 加点：没有待献祭的指挥官（否则点王座会变成献祭）且有技能点
+        if (!settings.warlordAutoSkill || throne.points <= 0) {
+            return;
+        }
+        let guard = 12;
+        while (guard-- > 0) {
+            throne = getThrone();
+            if (!throne || throne.points <= 0 || throne.hearts.length > 0) {
+                break;
+            }
+            let id = warlordNextSkillTarget();
+            if (!id) {
+                break;
+            }
+            let target = buildings[WARLORD_SKILL_IDS[id]];
+            let rankBefore = game.global.portal[id].rank;
+            let pointsBefore = throne.points;
+            // 进入分配模式（王座按钮在没有指挥官且有点数时是开关）
+            if (!throne.skill) {
+                tb.vue.action();
+            }
+            throne = getThrone();
+            if (!throne || !throne.skill) {
+                break; // 所有建筑都满级，游戏自己把模式关了
+            }
+            try {
+                target.vue.action();
+            } finally {
+                // 无论如何退出分配模式，避免之后其他建造（点到同一建筑）误扣技能点
+                let t3 = getThrone();
+                if (t3 && t3.skill && t3.hearts.length === 0) {
+                    tb.vue.action();
+                }
+            }
+            throne = getThrone();
+            if (throne && throne.points < pointsBefore) {
+                GameLog.logSuccess("special", `技能点：「${target.title}」${rankBefore} → ${game.global.portal[id].rank} 级（剩余 ${throne.points} 点）。`, ['progress']);
+            } else {
+                break; // 没成功就不要空转
+            }
+        }
+    }
+
 
     function autoHell() {
         let m = WarManager;
@@ -14983,6 +15152,9 @@
         if (settings.autoGovernment) {
             autoGovernment();
         }
+        if (game.global.race['warlord'] && (settings.warlordAutoSacrifice || settings.warlordAutoSkill)) {
+            try { autoWarlordThrone(); } catch (e) { console.warn("[zh.14] warlord throne", e); }
+        }
         if (settings.autoNanite) {
             autoConsume(NaniteManager); // Purge remaining rateOfChange, should be called when it won't be needed anymore
         }
@@ -16767,6 +16939,7 @@
 
         let governorsOptions = [{val: "none", label: "None", hint: "Do not select governor"}, ...governors.map(id => ({val: id, label: game.loc(`governor_${id}`), hint: game.loc(`governor_${id}_desc`)}))];
         addSettingsSelect(currentNode, "govGovernor", "Governor", "Chosen governor will be appointed.", governorsOptions);
+        addSettingsToggle(currentNode, "govKeepDictator", "保留许愿获得的独裁者政体", "开：当前政体是独裁者（通过大愿望「强化」获得）时，自动政体不再把它换掉，知识墙也不会临时换政体。关：独裁者和其他政体一视同仁，会被换成设置里的政体。黑暗战神下只有专制主义、魔法主义（魔法宇宙）、独裁者三种可选，自动政体会自动忽略其余设置。");
 
         addStandardHeading(currentNode, "知识墙（zh.13）");
         addSettingsToggle(currentNode, "govKnowledgeWall", "自动破知识墙", "当可研究的科技所需知识超过知识上限、且持续一段时间时，若临时切换技术官僚主义（知识花费 -8%）和/或改任教育家总督（大学、图书馆知识上限 +6%）按游戏公式算得出能够到，就自动执行；该科技研究完后恢复。需要开启「自动政体/总督」。");
@@ -17568,6 +17741,17 @@
         addSettingsHeader1(currentNode, "Warlord Specific Settings");
         addSettingsToggle(currentNode, "warlordHandleFortress", "Automatically attack enemy fortresses during Warlord", "Attacks an enemy fortress when minions are above the specified threshold");
         addSettingsNumber(currentNode, "warlordMinimumMinions", "&emsp;Minimum minions required to attack an enemy fortress", "Will not attack if there are fewer than this many minions");
+
+        addStandardHeading(currentNode, "邪恶王座：献祭与技能点（zh.14）");
+        addSettingsToggle(currentNode, "warlordAutoSacrifice", "自动献祭被捕获的指挥官", "攻下敌方要塞后会得到「已捕获的指挥官」，点击邪恶王座即献祭并吞噬心脏：吸收该种族的狂热特质（0.25 级）；该种族是第一次吸收时还会获得 1 个技能点；吸收总数达 13 / 33 / 43 / 53 时依次解锁新区域和进度。无资源花费，没有代价；有未处理的指挥官时无法进入技能点分配模式，所以建议开着。");
+        addSettingsToggle(currentNode, "warlordAutoSkill", "自动分配技能点", "有技能点时自动「进入分配模式 → 点目标建筑 → 退出分配模式」，每次让目标建筑等级 +1（最高 5 级，初始 1 级）。只加已解锁（界面里已出现）的建筑；有未献祭的指挥官时不会操作（否则点王座会变成献祭）。无资源花费。默认关闭，因为加点方案是个人偏好。");
+        addSettingsSelect(currentNode, "warlordSkillPlan", "&emsp;加点方案", "经济优先：扭曲实验室 → 焚化炉 → 地狱棚屋 → 仓库 → 油泵 → 恶魔熔炉 → 恐怖工厂 → 挖掘恶魔 → 隧道恶魔 → 罪欲巢穴 → 魔仆巢穴 → 蛮兵小屋 → 灵魂收割者 → 尸体堆。战斗优先：魔仆巢穴 → 蛮兵小屋 → 灵魂收割者 → 尸体堆 → 焚化炉 → 扭曲实验室 → …… 自定义：按下方填写的顺序。三种方案都是先把每座建筑加到 2 级，再到 3 级……逐层推进，不会把点数全压在一座建筑上。", [
+            {val: "eco", label: "经济优先", hint: "产出、人口、知识、电力优先"},
+            {val: "war", label: "战斗优先", hint: "魔仆、蛮兵、收割者优先"},
+            {val: "custom", label: "自定义顺序", hint: "使用下面填写的建筑顺序"},
+        ]);
+        addSettingsString(currentNode, "warlordSkillCustom", "&emsp;自定义顺序（逗号分隔）", "可填：incinerator（焚化炉）、warehouse（仓库）、hovel（地狱棚屋）、hell_casino（罪欲巢穴）、twisted_lab（扭曲实验室）、demon_forge（恶魔熔炉）、hell_factory（恐怖工厂）、pumpjack（油泵）、dig_demon（挖掘恶魔）、tunneler（隧道恶魔）、brute（蛮兵小屋）、minions（魔仆巢穴）、reaper（灵魂收割者）、corpse_pile（尸体堆）。例：twisted_lab,hovel,minions。没写到的建筑排在最后，按经济优先顺序。");
+        addSettingsNumber(currentNode, "warlordSkillMaxRank", "&emsp;每座建筑最高加到几级", "默认 5（游戏上限）。想把点数留给某几座建筑时可调低，比如 3，剩余点数先留着。");
 
         document.documentElement.scrollTop = document.body.scrollTop = currentScrollPosition;
     }
@@ -21363,6 +21547,456 @@
         }
 
 
+        // ---------- 许愿详情面板（zh.14）：样式、交互照搬永恒立柱的「详」按钮 + 常驻面板 ----------
+        // 数据全部来自游戏源码 races.js 的 minorWish()/majorWish() 的选项列表逻辑（当前状态下每个愿望实际会出现的结果）。
+        const WISH_MINOR = [
+            {id: 'Know', name: () => evLoc('resource_Knowledge_name') || '知识'},
+            {id: 'Money', name: () => evLoc('resource_Money_name') || '资金'},
+            {id: 'Res', name: () => evLoc('wish_resources') || '资源'},
+            {id: 'Love', name: () => evLoc('wish_love') || '爱'},
+            {id: 'Excite', name: () => evLoc('wish_event') || '刺激'},
+            {id: 'Fame', name: () => evLoc('wish_fame') || '名气'},
+            {id: 'Strength', name: () => evLoc('wish_strength') || '力量'},
+            {id: 'Influence', name: () => evLoc('wish_influence') || '影响力'},
+        ];
+        const WISH_MAJOR = [
+            {id: 'BigMoney', name: () => evLoc('wish_big_money') || '大额资金'},
+            {id: 'BigRes', name: () => evLoc('wish_big_resources') || '大量资源'},
+            {id: 'Plasmid', name: () => evLoc('wish_plasmid') || '质粒'},
+            {id: 'Power', name: () => evLoc('wish_power') || '强化'},
+            {id: 'Adoration', name: () => evLoc('wish_adoration') || '崇拜'},
+            {id: 'Thrill', name: () => evLoc('wish_thrill') || '兴奋'},
+            {id: 'Peace', name: () => evLoc('wish_peace') || '和平'},
+            {id: 'Greatness', name: () => evLoc('wish_greatness') || '伟大'},
+        ];
+        const WISH_SCI_NEXT = {2: 'library', 3: 'thesis', 4: 'research_grant', 5: 'scientific_journal', 6: 'adjunct_professor', 7: 'tesla_coil', 8: 'internet', 9: 'observatory', 12: 'laboratory', 13: 'virtual_assistant', 14: 'dimensional_readings', 15: 'quantum_entanglement', 16: 'expedition', 17: 'subspace_sensors', 18: 'alien_database', 19: 'orichalcum_capacitor', 20: 'advanced_biotech', 22: 'spirit_box', 23: 'spirit_researcher'};
+        const WISH_MIL_NEXT = {2: 'bows', 3: 'flintlock_rifle', 4: 'machine_gun', 5: 'bunk_beds', 6: 'rail_guns', 7: 'laser_rifles', 8: 'plasma_rifles', 9: 'disruptor_rifles', 10: 'gauss_rifles', 11: 'cyborg_soldiers', 12: 'ethereal_weapons'};
+        const WISH_COMMON = ['Lumber', 'Stone', 'Furs', 'Copper', 'Iron', 'Aluminium', 'Cement', 'Coal', 'Oil', 'Uranium', 'Steel', 'Titanium', 'Alloy', 'Polymer', 'Iridium', 'Helium_3', 'Crystal', 'Chrysotile'];
+        const WISH_RARE = ['Deuterium', 'Neutronium', 'Adamantite', 'Nano_Tube', 'Graphene', 'Stanene', 'Bolognium', 'Vitreloy', 'Orichalcum', 'Infernite', 'Elerium', 'Soul_Gem'];
+        const WISH_HIST_KEY = 'ea_zh_wish_history_v1';
+
+        function wishTechName(id) { return evLoc('tech_' + id) || id; }
+        function wishSciEligible(T) {
+            const s = T.science;
+            if (!s) return false;
+            return (s >= 1 && s <= 3) ||
+                (T.high_tech >= 3 && s >= 4 && s <= 6) ||
+                (T.high_tech >= 4 && s === 7) ||
+                (T.space >= 3 && s === 8 && !!T.luna) ||
+                (T.alpha >= 2 && s === 11) ||
+                (T.high_tech >= 12 && s === 12) ||
+                (T.infernite >= 2 && s === 13) ||
+                (!!T.neutron && s === 14) ||
+                (T.xeno >= 4 && s === 15) ||
+                (T.high_tech >= 16 && s === 16) ||
+                (T.conflict >= 5 && s === 17) ||
+                (T.high_tech >= 17 && s === 18) ||
+                (T.high_tech >= 18 && s === 19) ||
+                (T.asphodel >= 3 && s === 21) ||
+                (T.asphodel >= 8 && s === 22);
+        }
+        function wishMilEligible(T) {
+            const m = T.military;
+            if (!m) return false;
+            return m === 1 ||
+                (m === 2 && !!T.explosives) ||
+                (m === 3 && !!T.oil) ||
+                (m === 4 && T.high_tech >= 4) ||
+                (m === 5 && !!T.mass) ||
+                (m === 6 && T.high_tech >= 9 && !!T.elerium) ||
+                (m === 7 && T.high_tech >= 13) ||
+                (m === 8 && T.high_tech >= 14 && T.science >= 15 && !!T.infernite) ||
+                (m === 9 && T.science >= 18) ||
+                (m === 10 && T.high_tech >= 18) ||
+                (m === 11 && T.asphodel >= 5);
+        }
+        function wishRivalName(G, ev, i) {
+            try {
+                const n = G.civic.foreign['gov' + i].name;
+                if (n && typeof n === 'object') return evLoc('civics_gov' + n.s0) ? ev.loc('civics_gov' + n.s0, [n.s1]) : ('邻国' + (i + 1));
+            } catch (e) {}
+            return '邻国' + (i + 1);
+        }
+        function wishPools(G) {
+            const R = G.resource || {};
+            const common = WISH_COMMON.filter(r => R[r] && R[r].display && R[r].amount * 1.05 < R[r].max);
+            const rare = common.concat(WISH_RARE.filter(r => R[r] && R[r].display && (r === 'Soul_Gem' || R[r].amount * 1.05 < R[r].max)));
+            const nm = r => (R[r] && R[r].name) || r;
+            return {common, rare, nm};
+        }
+        // 每个结果：{t 文字, s 状态: ok | bad(负面) | warn(空转) | off(当前不会出现), n 备注}
+        function wishOutcomes(kind, id, G, ev) {
+            const T = G.tech || {}, race = G.race || {}, W = race.wishStats || {};
+            const R = G.resource || {};
+            const lone = !!race.lone_survivor, cata = !!race.cataclysm, orbit = !!race.orbit_decay, wl = !!race.warlord, tp = !!race.truepath;
+            const o = (t, s, n) => ({t, s: s || 'ok', n: n || ''});
+            const resItems = (big) => {
+                const p = wishPools(G);
+                const items = [
+                    o('口袋绒毛（无用）', 'warn', big ? `100~${Math.floor((G.stats.know || 0) * 4)} 个，没找到用途` : `1~${Math.floor(G.stats.know || 0)} 个，没找到用途`),
+                    o('普通资源 ×1'), o('稀有资源 ×1'), o('偷来的资源 ×1', 'bad', `负面报道 +${big ? '100~199' : '50~99'}`),
+                    o('普通资源 ×2'), o('稀有资源 ×2'),
+                ];
+                items.note = `以上 6 类各约 1/6。每次获得：${big ? '10000 ~ 上限 50%' : '1 ~ 上限 25%'}（灵魂宝石 1~${big ? Math.max(1, (T.science || 0) + (T.high_tech || 0) - 1) : Math.max(1, (T.science || 2) - 1)} 颗）。` +
+                    `当前普通池 ${p.common.length} 种：${p.common.map(p.nm).join('、') || '无（会改给口袋绒毛）'}；稀有池另有 ${p.rare.length - p.common.length} 种` +
+                    (p.rare.includes('Soul_Gem') ? '（含灵魂宝石）' : '') + '。';
+                return items;
+            };
+            const rivalsLove = [];
+            [0, 1, 2].concat(tp && !T.isolation && T.rival ? [3] : []).forEach(i => {
+                const g = G.civic && G.civic.foreign && G.civic.foreign['gov' + i];
+                if (g && g.hstl > 0 && !g.anx && !g.buy && !g.occ) rivalsLove.push(wishRivalName(G, ev, i));
+            });
+            const rivalsPeace = [];
+            [0, 1, 2].forEach(i => {
+                const g = G.civic && G.civic.foreign && G.civic.foreign['gov' + i];
+                if (g && !g.anx && !g.buy && !g.occ && !T.world_control) rivalsPeace.push(wishRivalName(G, ev, i));
+            });
+            switch (id) {
+                // ---------- 小愿望 ----------
+                case 'Know': {
+                    const items = [o('灵感：知识产量翻倍，持续 300~599 天')];
+                    items.push((lone || cata || orbit) ? o('直接获得知识', 'off', '本模式不出现') : o('直接获得知识（上限的 1/5~1/2）'));
+                    if (wishSciEligible(T)) {
+                        const nx = WISH_SCI_NEXT[(T.science || 0) + 1];
+                        if (T.science >= 21) items.push(o('免费完成科技：' + (nx ? wishTechName(nx) : '?'), 'bad', '源码疑似 bug：此处查不到科技名，可能报错，建议避开'));
+                        else items.push(o('免费完成科技：' + (nx ? wishTechName(nx) : '?')));
+                    } else {
+                        items.push(o('免费完成下一级科学科技', 'off', '当前科学等级的前置条件未满足'));
+                    }
+                    return items;
+                }
+                case 'Money': {
+                    return [
+                        o('获得资金（1 ~ 资金上限 1/8）'),
+                        o('抢劫：同样的资金', 'bad', '负面报道 +50~99（士气 −5%起，逐日消退）'),
+                        W.tax === 0 ? o('税收法案：税收上限 +5（一次性）') : o('税收法案：税收上限 +5', 'off', '已获得'),
+                    ];
+                }
+                case 'Res': return resItems(false);
+                case 'Love': {
+                    const items = [o('宠物事件（领养猫/狗，或与宠物互动，士气小幅提升）')];
+                    items.push(rivalsLove.length ? o('邻国敌意清零：' + rivalsLove.join('、')) : o('邻国敌意清零', 'off', '没有敌对且未吞并的邻国'));
+                    return items;
+                }
+                case 'Excite': {
+                    const items = [o('随机触发 1 个次要事件（约 13 种，不含上次那个）')];
+                    items.note = '冷却比其他小愿望短：只有 1/4（其余是 1/3）。';
+                    return items;
+                }
+                case 'Fame': {
+                    const items = [o('信誉良好：士气 +10', 'ok'), o('声名狼藉：士气 −10', 'bad', '覆盖上一次的名气，直到下次许名气愿望')];
+                    items.note = `当前名气：${W.fame > 0 ? '信誉良好 +' + W.fame : W.fame < 0 ? '声名狼藉 ' + W.fame : '无'}。两者各 1/2。`;
+                    return items;
+                }
+                case 'Strength': {
+                    const items = [W.troop < 25 ? o(`驻军上限 +1（已 +${W.troop}/25）`) : o('驻军上限 +1', 'warn', '已满 25，抽中也无效果，白白消耗冷却')];
+                    items.push(!race.strong ? o('获得 [强壮] 特质 0.25 级（一次性）') : o('获得 [强壮] 特质', 'off', '已拥有'));
+                    if (wishMilEligible(T)) {
+                        const nx = WISH_MIL_NEXT[(T.military || 0) + 1];
+                        items.push(o('免费完成军事科技：' + (nx ? wishTechName(nx) : '?')));
+                    } else {
+                        items.push(o('免费完成下一项军事科技', 'off', '当前前置条件未满足'));
+                    }
+                    return items;
+                }
+                case 'Influence': {
+                    const prof = G.civic && G.civic.professor;
+                    return [
+                        o('登上杂志', 'warn', '只有一条消息，无效果'),
+                        !W.astro ? o('强化星象（一次性，所有星座效果加强）') : o('强化星象', 'off', '已获得'),
+                        (W.prof < 25 && prof && prof.display) ? o(`科学家上限 +1（已 +${W.prof}/25）`) : o('科学家上限 +1', 'off', W.prof >= 25 ? '已满 25' : '教授岗位尚未显示'),
+                    ];
+                }
+                // ---------- 大愿望 ----------
+                case 'BigMoney': {
+                    return [
+                        o('获得资金（上限的 1/12 ~ 1/4）'),
+                        o('抢劫：同样的资金', 'bad', '负面报道 +100~199'),
+                        !W.casino ? o('赌场资金收入 ×1.35（一次性）') : o('赌场资金收入 ×1.35', 'off', '已获得'),
+                    ];
+                }
+                case 'BigRes': return resItems(true);
+                case 'Plasmid': {
+                    const items = [o('冒牌质粒「质米立」100~49999（没找到用途）', 'warn'), o(`未来质粒：2~${Math.max(2, (T.science || 0) + 1)} 个，立即生效，转生时从获得的质粒里扣回（欠债）`, 'warn')];
+                    if (wl) {
+                        items.push(o('核爆 / 黑洞重置', 'off', '黑暗战神下不出现'));
+                    } else if (T.blackhole >= 5 && G.interstellar && G.interstellar.mass_ejector && G.interstellar.mass_ejector.count >= 1) {
+                        items.push(o('黑洞大爆炸：立刻触发重置！', 'bad', '不要求满足重置条件，请先备份存档'));
+                    } else if (!cata && !lone && race.species !== 'sludge') {
+                        items.push(o('核爆（MAD）：立刻触发重置！', 'bad', '不要求满足重置条件，请先备份存档'));
+                    } else {
+                        items.push(o('核爆 / 黑洞重置', 'off', '当前模式不出现'));
+                    }
+                    items.note = `已累计未来质粒 ${W.plas || 0} 个；全局质粒欠债 ${(G.stats && G.stats.pdebt) || 0}。`;
+                    return items;
+                }
+                case 'Power': {
+                    const items = [o(`土豆电池 +1（现有 ${W.potato || 0} 个，每个 +1 MW）`)];
+                    if (wl) items.push(o('舰船强化', 'off', '黑暗战神下不出现'));
+                    else if (W.ship) items.push(o('舰船强化（一次性）', 'off', '已获得'));
+                    else if (!(T.shipyard || T.science >= 16)) items.push(o('舰船强化（一次性）', 'off', '船坞/科学 16 未解锁'));
+                    else items.push(o('舰船强化（一次性）'));
+                    items.push(!W.gov ? o('独裁者政体（一次性，立刻切换）') : o('独裁者政体', 'off', '已获得'));
+                    return items;
+                }
+                case 'Adoration': {
+                    const pr = G.civic && G.civic.priest;
+                    const items = [(pr && pr.display && W.priest < 25) ? o(`牧师上限 +1（已 +${W.priest}/25）`) : o('牧师上限 +1', 'warn', W.priest >= 25 ? '已满 25，空转' : '牧师岗位未显示，空转')];
+                    items.push((!W.temple && !cata && !lone && !wl) ? o('免费虚拟寺庙（一次性，+1 座）') : o('免费虚拟寺庙', 'off', W.temple ? '已获得' : '本模式不出现'));
+                    items.push((!W.zigg && !lone && !wl) ? o('免费虚拟通灵塔（一次性，+1 座）') : o('免费虚拟通灵塔', 'off', W.zigg ? '已获得' : '本模式不出现'));
+                    return items;
+                }
+                case 'Thrill': {
+                    const items = [o('随机触发 1 个主要事件（约 27 种，不含上次那个）', 'warn', '可能是好事也可能是坏事')];
+                    return items;
+                }
+                case 'Peace': {
+                    const items = [o('花展（只是消息）', 'warn')];
+                    items.push(rivalsPeace.length ? o('吞并邻国：' + rivalsPeace.join('、')) : o('吞并邻国', 'off', T.world_control ? '已世界统一' : '没有可吞并的邻国'));
+                    if (!tp && T.piracy > 1) items.push(o(`海盗活动降低（1 ~ 当前 ${T.piracy - 1}）`));
+                    else items.push(o('海盗活动降低', 'off', tp ? '真实之路下不出现' : '尚无海盗活动'));
+                    if (tp && G.space && G.space.syndicate) items.push(o('辛迪加威胁降低'));
+                    if (tp && !T.isolation && T.rival && G.civic.foreign.gov3 && G.civic.foreign.gov3.hstl > 0) items.push(o('第四个国家敌意清零'));
+                    return items;
+                }
+                case 'Greatness': {
+                    const items = [];
+                    if (lone) {
+                        items.push(o('免费奇观', 'off', '孤独幸存者下不出现'));
+                    } else {
+                        const hasCity = !(cata || orbit || wl), hasMars = !!T.mars && !wl;
+                        const has = (reg, k) => !!(G[reg] && Object.prototype.hasOwnProperty.call(G[reg], k));
+                        const w = (name, owned, can, why) => items.push(owned ? o(name, 'off', '已建成') : can ? o(name + '（相当于 +5 纪念碑）') : o(name, 'off', why));
+                        w('灯塔', has('city', 'wonder_lighthouse'), hasCity, '本模式没有城市');
+                        w('金字塔', has('city', 'wonder_pyramid'), hasCity, '本模式没有城市');
+                        w('火星雕像', has('space', 'wonder_statue'), hasMars, wl ? '黑暗战神下不出现' : '尚未到达火星');
+                        if (wl) w('骸骨之柱', has('portal', 'wonder_gardens'), true, '');
+                        else if (tp) w('空中花园', has('space', 'wonder_gardens'), T.titan >= 2, '需泰坦 2 级');
+                        else w('空中花园', has('interstellar', 'wonder_gardens'), T.alpha >= 2, '需半人马座 2 级');
+                    }
+                    const al = typeof ev.alevel === 'function' ? ev.alevel() : 1;
+                    const feat = G.stats && G.stats.feat && G.stats.feat.wish;
+                    const featOk = !lone && !wl && (!feat || feat < al);
+                    items.push(featOk ? o('壮举「参与奖」（无数值加成，收藏用）') : o('壮举「参与奖」', 'off', (lone || wl) ? '本模式不出现' : '已达当前挑战等级'));
+                    return items;
+                }
+            }
+            return [];
+        }
+
+        function wishLoadHistory() {
+            try { return JSON.parse(localStorage.getItem(WISH_HIST_KEY) || '[]') || []; } catch (e) { return []; }
+        }
+        function wishSaveHistory(a) {
+            try { localStorage.setItem(WISH_HIST_KEY, JSON.stringify(a.slice(0, 30))); } catch (e) {}
+        }
+        // 点击愿望按钮时记录：点击前记下最新一条消息，片刻后取新增的消息当作结果
+        let wishLastClick = 0;
+        function wishRecordClick(btn) {
+            const ev = evGame(), G = ev && ev.global;
+            if (!G || !G.race || !G.race.wishStats) return;
+            const m = btn.id && btn.id.match(/^wish(.+)$/);
+            if (!m) return;
+            const major = !!btn.closest('#majorWish');
+            const W = G.race.wishStats;
+            if ((major ? W.major : W.minor) !== 0) return; // 冷却中，游戏不会处理
+            const all = (G.lastMsg && G.lastMsg.all) || [];
+            const before = all[0];
+            const day = (G.stats && G.stats.days) || 0;
+            const defs = major ? WISH_MAJOR : WISH_MINOR;
+            const def = defs.find(d => d.id === m[1]);
+            // 游戏处理点击可能稍有延迟：每 100 ms 看一次，冷却开始后再取结果，最多等 2 秒
+            let tries = 0;
+            const finish = () => {
+                const G2 = (evGame() || {}).global || G; // 游戏会整体替换 global 对象，每次重新取
+                const cur = (G2.lastMsg && G2.lastMsg.all) || [];
+                const msgs = [];
+                for (let i = 0; i < cur.length; i++) {
+                    if (cur[i] === before || (before && cur[i].m === before.m && cur[i].c === before.c)) break;
+                    msgs.push(String(cur[i].m));
+                    if (msgs.length >= 3) break;
+                }
+                const nowW = G2.race && G2.race.wishStats;
+                const started = nowW && (major ? nowW.major : nowW.minor) !== 0;
+                if (!started) {
+                    if (++tries < 20) { setTimeout(finish, 100); }
+                    return; // 最终没有生效
+                }
+                const hist = wishLoadHistory();
+                if (hist.length && hist[0].day > day) hist.length = 0; // 新的一局，清空旧记录
+                hist.unshift({day, major, id: m[1], name: def ? def.name() : m[1], msgs: msgs.reverse(), at: Date.now()});
+                wishSaveHistory(hist);
+            };
+            setTimeout(finish, 100);
+        }
+
+        function wishChip(it) {
+            const cls = 'ea-zh-wc-' + it.s;
+            const mark = it.s === 'bad' ? '⚠ ' : it.s === 'warn' ? '○ ' : it.s === 'off' ? '✕ ' : '● ';
+            return `<span class="ea-zh-wc ${cls}">${mark}${esc(it.t)}${it.n ? `<i>（${esc(it.n)}）</i>` : ''}</span>`;
+        }
+        function wishHtml() {
+            const ev = evGame(), G = ev && ev.global;
+            if (!G || !G.race || !G.race.wish) return '<div class="ea-zh-pillar-row">当前种族没有 [许愿] 特质。</div>';
+            const W = G.race.wishStats;
+            if (!W || !G.tech || !G.tech.wish) return '<div class="ea-zh-pillar-row">尚未研究「小愿望」科技（50 知识，需要住房）。</div>';
+            const L = [];
+            let base = 0, rank = 1;
+            try { rank = (typeof ev.traitRank === 'function' ? ev.traitRank('wish') : 0) || G.race.wish || 1; base = ev.traits.wish.vars(rank)[0]; } catch (e) {}
+            const hasMajor = G.tech.wish >= 2;
+            const cd = (cur, tot) => cur === 0 ? '<b>可用</b>' : `剩余 <b>${cur}</b> 天${tot ? `（共 ${tot} 天，已过 ${Math.max(0, Math.round((1 - cur / tot) * 100))}%）` : ''}`;
+            const selMinor = typeof settingsRaw !== 'undefined' ? settingsRaw.wishMinor : 'none';
+            const selMajor = typeof settingsRaw !== 'undefined' ? settingsRaw.wishMajor : 'none';
+            const nameOf = (defs, id) => { const d = defs.find(x => x.id === id); return d ? d.name() : '未设置'; };
+            L.push('<div class="ea-zh-pillar-h">冷却</div>');
+            L.push(`<div class="ea-zh-pillar-row">[许愿] ${rank} 级：基准 ${base || '?'} 天；小愿望 ${base ? Math.round(base / 3) : '?'} 天（刺激 ${base ? Math.round(base / 4) : '?'} 天），大愿望 ${base || '?'} 天。两种冷却独立计算，每个游戏日各减 1。</div>`);
+            L.push(`<div class="ea-zh-pillar-row">小愿望：${cd(W.minor, base ? Math.round(base / 3) : 0)} · 脚本自动：${selMinor && selMinor !== 'none' ? esc(nameOf(WISH_MINOR, selMinor)) : '未设置'}</div>`);
+            L.push(`<div class="ea-zh-pillar-row">大愿望：${hasMajor ? cd(W.major, base) : '尚未研究「大愿望」科技（11 万知识，需高科技 7）'}${hasMajor ? ` · 脚本自动：${selMajor && selMajor !== 'none' ? esc(nameOf(WISH_MAJOR, selMajor)) : '未设置'}` : ''}</div>`);
+
+            L.push('<div class="ea-zh-pillar-h">已累计的效果</div>');
+            const bad = W.bad || 0;
+            const eff = [];
+            eff.push(`驻军上限 +${W.troop}/25`, `科学家上限 +${W.prof}/25`, `牧师上限 +${W.priest}/25`, `土豆电池 ${W.potato} MW`, `税收上限 +${W.tax}`);
+            const once = [['strong', '强壮'], ['astro', '星象'], ['casino', '赌场 ×1.35'], ['ship', '舰船强化'], ['gov', '独裁者'], ['temple', '虚拟寺庙'], ['zigg', '虚拟通灵塔']].filter(x => W[x[0]]).map(x => x[1]);
+            L.push(`<div class="ea-zh-pillar-row">${eff.join(' · ')}</div>`);
+            L.push(`<div class="ea-zh-pillar-row">一次性结果：${once.length ? once.join('、') : '暂无'}</div>`);
+            let wonders = 0;
+            [['city', 'wonder_lighthouse'], ['city', 'wonder_pyramid'], ['space', 'wonder_statue'], ['space', 'wonder_gardens'], ['interstellar', 'wonder_gardens'], ['portal', 'wonder_gardens']].forEach(x => { if (G[x[0]] && G[x[0]][x[1]]) wonders++; });
+            L.push(`<div class="ea-zh-pillar-row">奇观 ${wonders} 座（每座相当于 +5 纪念碑）</div>`);
+            L.push(`<div class="ea-zh-pillar-row">${bad > 0 ? `<span class="ea-zh-wc-bad">负面报道：士气 −${(Math.floor(bad / 75) + 1) * 5}%，余 ${bad} 天（每天 −1）</span>` : '负面报道：无'} · 名气：${W.fame > 0 ? `信誉良好 +${W.fame}` : W.fame < 0 ? `<span class="ea-zh-wc-bad">声名狼藉 ${W.fame}</span>` : '无'}</div>`);
+            L.push(`<div class="ea-zh-pillar-row">未来质粒：累计 ${W.plas || 0}；待偿还欠债 ${(G.stats && G.stats.pdebt) || 0}</div>`);
+
+            const section = (title, defs, cur) => {
+                L.push(`<div class="ea-zh-pillar-h">${title}</div>`);
+                defs.forEach(d => {
+                    let items = [];
+                    try { items = wishOutcomes(title.indexOf('小') === 0 ? 'minor' : 'major', d.id, G, ev); } catch (e) { items = [{t: '（读取失败：' + e.message + '）', s: 'off', n: ''}]; }
+                    const live = items.filter(x => x.s !== 'off');
+                    const auto = ((title.indexOf('小') === 0 ? selMinor : selMajor) === d.id) ? '<span class="ea-zh-wish-auto">自动</span>' : '';
+                    const prob = (d.id === 'Res' || d.id === 'BigRes') ? '' : (live.length ? `<span class="ea-zh-pillar-k">各约 ${Math.round(100 / live.length)}%</span>` : '');
+                    L.push(`<div class="ea-zh-pillar-g ea-zh-wish-g"><div class="ea-zh-wish-t"><b>${esc(d.name())}</b>${auto}${prob}</div>${items.map(wishChip).join('')}${items.note ? `<div class="ea-zh-wish-note">${esc(items.note)}</div>` : ''}</div>`);
+                });
+            };
+            section('小愿望（可能结果，等概率）', WISH_MINOR);
+            if (hasMajor) section('大愿望（可能结果，等概率）', WISH_MAJOR);
+            L.push('<div class="ea-zh-wish-legend">● 可能出现　⚠ 负面或危险　○ 能抽中但没有实际效果（白耗冷却）　✕ 当前不会出现。结果只在点击瞬间抽取；一次性结果得到后会从列表里消失，其余结果的概率随之变大。</div>');
+
+            const hist = wishLoadHistory();
+            L.push(`<div class="ea-zh-pillar-h">最近的许愿（${hist.length ? Math.min(hist.length, 10) : 0}）</div>`);
+            if (!hist.length) {
+                L.push('<div class="ea-zh-pillar-row">还没有记录（只记录装了脚本之后、在本浏览器里点过的愿望）。</div>');
+            } else {
+                hist.slice(0, 10).forEach(h => {
+                    L.push(`<div class="ea-zh-pillar-row ea-zh-wish-h">第 ${h.day} 天 · ${h.major ? '大' : '小'}愿望「${esc(h.name)}」${h.msgs && h.msgs.length ? '：' + esc(h.msgs.join(' ')) : '：（无消息）'}</div>`);
+                });
+            }
+            return L.join('');
+        }
+
+        let wishPanel = null, wishPanelTimer = null, wishPanelHtml = '';
+        function ensureWishInfoButtons() {
+            ['minorWish', 'majorWish'].forEach(id => {
+                const host = document.querySelector('#' + id + ' > .header');
+                if (!host || host.querySelector(':scope > .ea-zh-wish-info')) return;
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'ea-zh-wish-info ea-zh-skip';
+                b.textContent = '详';
+                b.title = '许愿详情：冷却、可能的结果、历史记录';
+                b.setAttribute('aria-label', '许愿详情');
+                b.setAttribute('aria-haspopup', 'dialog');
+                b.addEventListener('mouseover', e => e.stopPropagation());
+                b.addEventListener('mousedown', e => e.stopPropagation());
+                b.addEventListener('click', e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (wishPanel && wishPanel.style.display !== 'none') closeWishPanel();
+                    else openWishPanel(b);
+                });
+                host.appendChild(b);
+            });
+        }
+        function refreshWishPanel(force) {
+            if (!wishPanel || wishPanel.style.display === 'none') return;
+            const body = wishPanel.querySelector('.ea-zh-pp-body');
+            let html;
+            try { html = wishHtml(); } catch (e) { html = '<div class="ea-zh-pillar-row">读取失败：' + esc(e.message) + '</div>'; }
+            if (!force && html === wishPanelHtml) return;
+            const top = body.scrollTop;
+            body.innerHTML = html;
+            wishPanelHtml = html;
+            body.scrollTop = top;
+        }
+        function placeWishPanel(anchor) {
+            if (!wishPanel) return;
+            const vw = window.innerWidth, vh = window.innerHeight, m = 12;
+            const w = Math.min(460, vw - 2 * m);
+            wishPanel.style.width = w + 'px';
+            wishPanel.style.maxHeight = (vh - 2 * m) + 'px';
+            const ph = Math.min(wishPanel.offsetHeight || 500, vh - 2 * m);
+            let left = (vw - w) / 2, top = (vh - ph) / 2;
+            if (anchor && anchor.getBoundingClientRect) {
+                const r = anchor.getBoundingClientRect();
+                left = r.left;
+                top = r.bottom + 6;
+                if (top + ph > vh - m) top = Math.max(m, r.top - ph - 6);
+                if (top + ph > vh - m) top = Math.max(m, vh - m - ph);
+            }
+            left = Math.max(m, Math.min(left, vw - w - m));
+            wishPanel.style.left = Math.round(left) + 'px';
+            wishPanel.style.top = Math.round(top) + 'px';
+        }
+        function openWishPanel(anchor) {
+            if (!wishPanel) {
+                wishPanel = document.createElement('div');
+                wishPanel.id = 'ea-zh-wish-panel';
+                wishPanel.className = 'ea-zh-skip';
+                wishPanel.setAttribute('role', 'dialog');
+                wishPanel.setAttribute('aria-label', '许愿详情');
+                wishPanel.innerHTML = '<div class="ea-zh-pp-head"><span class="ea-zh-pp-title">许愿详情</span>' +
+                    '<button type="button" class="ea-zh-pp-close" title="关闭（Esc）" aria-label="关闭">✕</button></div>' +
+                    '<div class="ea-zh-pp-body ea-zh-pillar ea-zh-wish"></div>';
+                wishPanel.querySelector('.ea-zh-pp-close').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); closeWishPanel(); });
+                ['mousedown', 'pointerdown', 'click', 'mouseover'].forEach(t => wishPanel.addEventListener(t, e => e.stopPropagation()));
+                document.body.appendChild(wishPanel);
+            }
+            wishPanel.style.display = 'flex';
+            refreshWishPanel(true);
+            wishPanel.querySelector('.ea-zh-pp-body').scrollTop = 0;
+            placeWishPanel(anchor);
+            wishPanel._anchor = anchor || null;
+            clearInterval(wishPanelTimer);
+            wishPanelTimer = setInterval(() => refreshWishPanel(false), 2000);
+        }
+        function closeWishPanel() {
+            if (!wishPanel) return;
+            wishPanel.style.display = 'none';
+            clearInterval(wishPanelTimer);
+            wishPanelTimer = null;
+        }
+        function wishPanelOpen() { return !!(wishPanel && wishPanel.style.display !== 'none'); }
+        function installWishPanel() {
+            if (window.__EA_ZH_WISH_PANEL) return;
+            window.__EA_ZH_WISH_PANEL = true;
+            ensureWishInfoButtons();
+            setInterval(ensureWishInfoButtons, 3000);
+            // 记录许愿结果（脚本自动许愿 $().click() 与玩家手动点击都会走到这里）
+            document.addEventListener('click', e => {
+                const b = e.target && e.target.closest && e.target.closest('#minorWish button[id^="wish"], #majorWish button[id^="wish"]');
+                if (b) wishRecordClick(b);
+            }, true);
+            document.addEventListener('mousedown', e => {
+                if (!wishPanelOpen()) return;
+                const t = e.target;
+                if (t && t.closest && (t.closest('#ea-zh-wish-panel') || t.closest('.ea-zh-wish-info'))) return;
+                closeWishPanel();
+            }, true);
+            document.addEventListener('keydown', e => { if (e.key === 'Escape' && wishPanelOpen()) closeWishPanel(); }, true);
+            window.addEventListener('resize', () => { if (wishPanelOpen()) placeWishPanel(wishPanel._anchor && wishPanel._anchor.isConnected ? wishPanel._anchor : null); });
+        }
+
+
         const GUOBA_AD_SEL = '.main-im, #im_main, #open_im, .close-ball, .shang_box, .hide_box';
         function blockGuobaAds() {
             try {
@@ -21477,6 +22111,7 @@
             watchGuobaAndPromo();
             installTips();
             hookPillarPopper();
+            installWishPanel();
             setInterval(() => {
                 ['#script_market_top_row', '#script_storage_top_row', '#script_eject_top_row', '#script_supply_top_row'].forEach(s => { const e = document.querySelector(s); if (e && !observed.has(e)) watch(e); });
             }, 3000);
@@ -22511,6 +23146,145 @@ label.switch.ea-supply-toggle {
 #ea-zh-pillar-panel b { font-weight: 700; color: var(--ea-accent, #1f9d6a); }
 
 
+/* 详情面板：挂在 body 下（不在 #mainColumn/#portal 内，绿点与按钮规则都不作用），自身全部显式设定 */
+#ea-zh-wish-panel {
+  position: fixed;
+  z-index: 100002;
+  display: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  margin: 0;
+  padding: 0;
+  background: var(--ea-card, #fff);
+  color: var(--ea-text, #1f2a30);
+  border: 1px solid var(--ea-accent, #1f9d6a);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  font: 13px/1.6 "Microsoft YaHei", "微软雅黑", sans-serif !important;
+  text-align: left;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+#ea-zh-wish-panel * { box-sizing: border-box; font-family: inherit !important; }
+#ea-zh-wish-panel .ea-zh-pp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 8px 8px 8px 14px;
+  background: var(--ea-head, #eef2f4);
+  border-bottom: 1px solid var(--ea-border, #d5dde2);
+  border-radius: 12px 12px 0 0;
+}
+#ea-zh-wish-panel .ea-zh-pp-title {
+  font-weight: 700;
+  font-size: 14px;
+  padding-left: 9px;
+  border-left: 3px solid var(--ea-accent, #1f9d6a);
+}
+#ea-zh-wish-panel .ea-zh-pp-close {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ea-muted, #62717a);
+  font-size: 15px;
+  line-height: 26px;
+  text-align: center;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+#ea-zh-wish-panel .ea-zh-pp-close:hover,
+#ea-zh-wish-panel .ea-zh-pp-close:focus-visible {
+  background: var(--ea-hover, rgba(0,0,0,.06));
+  border-color: var(--ea-border, #d5dde2);
+  color: var(--ea-text, #1f2a30);
+  outline: none;
+}
+#ea-zh-wish-panel .ea-zh-pp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 14px 12px;
+}
+#ea-zh-wish-panel .ea-zh-pillar-h {
+  font-weight: 700;
+  color: var(--ea-accent, #1f9d6a);
+  margin: 8px 0 2px;
+}
+#ea-zh-wish-panel .ea-zh-pillar-row,
+#ea-zh-wish-panel .ea-zh-pillar-g { margin: 0 0 2px; }
+#ea-zh-wish-panel .ea-zh-pillar-k {
+  color: var(--ea-muted, #62717a);
+  margin-right: 6px;
+  white-space: nowrap;
+}
+#ea-zh-wish-panel .ea-zh-pillar-done { font-size: 12.5px; line-height: 1.55; }
+#ea-zh-wish-panel .ea-zh-pillar-done,
+#ea-zh-wish-panel .ea-zh-pillar-miss { word-break: break-word; }
+#ea-zh-wish-panel b { font-weight: 700; color: var(--ea-accent, #1f9d6a); }
+
+
+
+/* ===== 许愿详情（zh.14）：面板样式复用立柱面板，下面是许愿专用部分 ===== */
+#minorWish > .header > .ea-zh-wish-info,
+#majorWish > .header > .ea-zh-wish-info {
+  display: inline-block;
+  vertical-align: middle;
+  min-width: 20px;
+  height: 18px;
+  margin: 0 0 0 8px;
+  padding: 0 5px;
+  border: 1px solid var(--ea-accent, #1f9d6a);
+  border-radius: 9px;
+  background: var(--ea-card, #fff);
+  color: var(--ea-accent, #1f9d6a);
+  font: 700 11px/16px "Microsoft YaHei", "微软雅黑", sans-serif !important;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+}
+#minorWish > .header > .ea-zh-wish-info:hover,
+#majorWish > .header > .ea-zh-wish-info:hover,
+#minorWish > .header > .ea-zh-wish-info:focus-visible,
+#majorWish > .header > .ea-zh-wish-info:focus-visible {
+  background: var(--ea-accent, #1f9d6a);
+  color: #fff;
+  outline: none;
+}
+#ea-zh-wish-panel .ea-zh-wish-g { margin: 0 0 8px; }
+#ea-zh-wish-panel .ea-zh-wish-t { margin-bottom: 2px; }
+#ea-zh-wish-panel .ea-zh-wish-auto {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--ea-accent, #1f9d6a);
+  color: #fff;
+  font-size: 11px;
+}
+#ea-zh-wish-panel .ea-zh-wish-t .ea-zh-pillar-k { margin-left: 8px; font-size: 12px; }
+#ea-zh-wish-panel .ea-zh-wc { display: block; font-size: 12.5px; line-height: 1.5; padding-left: 4px; }
+#ea-zh-wish-panel .ea-zh-wc i { font-style: normal; color: var(--ea-muted, #62717a); }
+#ea-zh-wish-panel .ea-zh-wc-bad,
+#ea-zh-wish-panel .ea-zh-wc-bad i { color: #d9534f; }
+#ea-zh-wish-panel .ea-zh-wc-warn { color: #b8860b; }
+#ea-zh-wish-panel .ea-zh-wc-off,
+#ea-zh-wish-panel .ea-zh-wc-off i { color: var(--ea-muted, #62717a); opacity: .75; }
+#ea-zh-wish-panel .ea-zh-wish-note,
+#ea-zh-wish-panel .ea-zh-wish-legend { font-size: 12px; color: var(--ea-muted, #62717a); margin-top: 2px; }
+#ea-zh-wish-panel .ea-zh-wish-legend { margin-top: 8px; }
+#ea-zh-wish-panel .ea-zh-wish-h { font-size: 12.5px; }
+
 /* ===== zh.5：排除项与仙女座舰队排版 ===== */
 
 /* 左下角自动化面板：恢复大号胶囊开关（写在后面以压过任何残留绿点规则） */
@@ -22751,7 +23525,7 @@ html.ea-zh-hide-promobar #evolution {
   }
 }
 `;
-        return {t, tr, html, msg: tr, install, translateTree, _dict: NDICT, pillarData, pillarHtml, openPillarPanel, closePillarPanel, ensurePillarInfoButton};
+        return {t, tr, html, msg: tr, install, translateTree, _dict: NDICT, pillarData, pillarHtml, openPillarPanel, closePillarPanel, ensurePillarInfoButton, wishHtml, wishOutcomes, openWishPanel, closeWishPanel, ensureWishInfoButtons};
     })();
     // 上游里的 confirm/alert 都在本作用域内调用，这里就地汉化（函数声明会被提升）
     function confirm(m) { return window.confirm(ZH.tr(m)); }

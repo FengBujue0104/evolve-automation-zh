@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         尖塔机甲工具箱
 // @namespace    evolve-spire-mech-kit
-// @version      1.8.0
-// @description  v1.8.0 适配黑暗战神（魔仆/魔鬼/机械巨魔/魔王）并修正战力公式；通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
+// @version      1.8.1
+// @description  v1.8.1 适配黑暗战神（魔仆/魔鬼/机械巨魔/魔王）并修正战力公式；通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
 // @match        https://evolve.fengbujue.com/*
@@ -330,8 +330,9 @@
   function wz(s) {
     if (!isWarlord() || s == null) return s;
     return String(s)
-      .replace(/机甲舱/g, '恶魔工匠').replace(/空气净化器/g, '毒气制造机')
-      .replace(/搜集机/g, '清道夫魔仆').replace(/泰坦/g, '魔王').replace(/机甲/g, '恶魔');
+      .replace(/增强型空气过滤网/g, '增强型毒气释放机').replace(/机甲舱/g, '恶魔工匠').replace(/空气净化器/g, '毒气制造机')
+      .replace(/搜集机/g, '清道夫魔仆').replace(/泰坦/g, '魔王').replace(/机甲/g, '恶魔')
+      .replace(/机库/g, '地狱之穴').replace(/解体/g, '退散'); // v1.8.1：与游戏战神界面用语一致（portal_mech_lair_space「地狱之穴空间」、portal_mech_unsummon「退散恶魔」、tech_potent_miasma「增强型毒气释放机」）
   }
 
   // vars.js seededRandom（这里总是带 useSeed 调用；无 seed 时回落到游戏默认 seed=2，不写回）
@@ -3246,7 +3247,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     }
     injectStyle();
     panel = el('div', { id: 'spire-mech-kit' });
-    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.8.0</div>`;
+    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.8.1</div>`;
     statsEl = el('div', { id: 'smk-stats', class: 'smk-stats' });
     panel.appendChild(statsEl);
 
@@ -3534,7 +3535,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     setAuto(CFG.autoScrap);
     setAutoRegear(CFG.autoRegear);
     setAutoSpireFour(CFG.autoSpireFour);
-    log('尖塔机甲工具箱 v1.8.0 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
+    log('尖塔机甲工具箱 v1.8.1 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
     window.SpireMechKit = {
       CFG, previewScrap, doScrapIds, setBlueprint, buildOrQueue, bestMech, mechPower, ratingOf,
       refreshStats, isWaygateFight, clearMechQueue, listHellMechQueue, runRegearPipeline, buildOne,

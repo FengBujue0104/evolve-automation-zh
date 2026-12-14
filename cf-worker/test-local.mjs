@@ -154,6 +154,29 @@ const nsIdxBody = await nsIdx.text();
 assert(nsIdx.status === 200 && nsIdxBody.includes("/nodeseek/nodeseek-pro-max.user.js"), "/nodeseek/ index lists scripts");
 assert(!idxBody.includes("nodeseek"), "root index unchanged (no nodeseek entries)");
 
+console.log("\n== unit: HTML index: 一键检查全部更新 ==");
+{
+  const htmlReq = new Request("https://scripts.fengbujue.com/", { headers: { Accept: "text/html" } });
+  const htmlRes = await handleRequest(htmlReq, env, { fetchImpl: routedFetch });
+  const html = await htmlRes.text();
+  assert(htmlRes.status === 200 && (htmlRes.headers.get("Content-Type") || "").startsWith("text/html"), "HTML index 200 text/html");
+  assert(html.includes('id="checkAllBtn"') && html.includes("一键检查全部更新"), "HTML index has 一键检查全部更新 button");
+  assert(html.includes('id="checkAllTable"') && html.includes('id="openNextBtn"'), "HTML index has result table and sequential open button");
+  const cards = [...html.matchAll(/<article class="card" data-script data-name="[^"]*" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)">/g)];
+  assert(cards.length === SCRIPTS.length + NODESEEK_SCRIPTS.length, `every card carries data attributes (${cards.length})`);
+  for (const [, path, meta, ver] of cards) {
+    assert(meta === path.replace(/\.user\.js$/, ".meta.js"), `card ${path} meta path ${meta}`);
+    const mres = await handleRequest(new Request("https://scripts.fengbujue.com" + meta), env, { fetchImpl: routedFetch });
+    assert(mres.status === 200 && headerVersion(await mres.text()) === ver, `card ${path} data-version ${ver} matches served .meta.js`);
+  }
+  const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || "";
+  assert(js.length > 0, "inline check script present");
+  try { new Function(js); assert(true, "inline check script parses"); } catch (e) { assert(false, "inline check script parses: " + e.message); }
+  assert(js.includes("cache: \"no-store\"") && js.includes("?_="), "check fetch bypasses cache");
+  const txt = await call("/", { fetchImpl: routedFetch });
+  assert(!(await txt.text()).includes("checkAllBtn"), "plain-text index unchanged (no button markup)");
+}
+
 if (process.env.LIVE === "1") {
   console.log("\n== live: worker fetch of raw.githubusercontent.com ==");
   for (const file of SCRIPTS) {

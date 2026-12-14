@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         尖塔机甲工具箱
 // @namespace    evolve-spire-mech-kit
-// @version      1.8.1
+// @version      1.8.2
 // @description  v1.8.1 适配黑暗战神（魔仆/魔鬼/机械巨魔/魔王）并修正战力公式；通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
@@ -2623,7 +2623,64 @@ function g_weaponPower(mech,power){
       return true;
     } catch (e) { return false; }
   }
+  // fix: 接管期间若主脚本开关被改回“开”（用户手动/导入设置），视为用户的新原值并记入备份。
+  let _smkSuppressing = false;
+  document.addEventListener('change', (e) => {
+    if (_smkSuppressing) return;
+    const t = e.target;
+    if (!t || !t.classList || !t.checked) return;
+    let key = null;
+    t.classList.forEach((c) => { if (!key && c.indexOf('script_') === 0) key = c.slice(7); });
+    if (!key || VOLLCH_SPIRE_KEYS.indexOf(key) < 0) return;
+    try {
+      const backup = JSON.parse(localStorage.getItem(VOLLCH_BACKUP_KEY) || 'null');
+      if (!backup || typeof backup !== 'object') return;
+      if (backup[key] !== true) { backup[key] = true; localStorage.setItem(VOLLCH_BACKUP_KEY, JSON.stringify(backup)); }
+    } catch (err) {}
+  }, true);
+  function smkSpireFourPresent() {
+    const glob = g();
+    return !!(glob && glob.portal && glob.portal.purifier);
+  }
+  function smkHasSpireBackup() {
+    try { return !!localStorage.getItem(VOLLCH_BACKUP_KEY); } catch (e) { return false; }
+  }
+  // fix: 尖塔四件套尚未出现（例如重置后）时不接管；若上一局留下了接管状态则还原
+  function syncVollchSpire() {
+    if (CFG.autoSpireFour && smkSpireFourPresent()) return suppressVollchSpire(true);
+    if (smkHasSpireBackup()) return suppressVollchSpire(false);
+    return { skipped: 'idle' };
+  }
+  // fix: 旧版在未备份时留下的“关”：本局没有四件套、也没有备份时，把仍为“关”的四件套开关键恢复为默认“开”
+  let _smkLegacyChecked = false;
+  function repairLegacySpireOff() {
+    if (_smkLegacyChecked) return false;
+    if (smkSpireFourPresent() || smkHasSpireBackup()) { _smkLegacyChecked = true; return false; }
+    try { if (!JSON.parse(localStorage.getItem('settings') || 'null')) return false; } catch (e) { return false; }
+    _smkLegacyChecked = true; // 每次加载只检查一次，之后用户手动关闭不会被改回
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem('settings') || 'null'); } catch (e) { return false; }
+    if (!raw || typeof raw !== 'object') return false;
+    const patch = {};
+    VOLLCH_SPIRE_KEYS.filter((k) => k.indexOf('bld_s') === 0).forEach((k) => {
+      const el = document.querySelector('input.script_' + k);
+      const cur = el ? !!el.checked : (Object.prototype.hasOwnProperty.call(raw, k) ? !!raw[k] : null);
+      if (cur === false) patch[k] = true;
+    });
+    const keys = Object.keys(patch);
+    if (!keys.length) return false;
+    _smkSuppressing = true;
+    try { keys.forEach((k) => setVollchFlag(k, true)); } finally { _smkSuppressing = false; }
+    patchVollchSettingsLocal(patch);
+    try { console.log('[尖塔机甲工具箱] 已恢复旧版遗留关闭的四件套开关', keys); } catch (e) {}
+    return true;
+  }
   function suppressVollchSpire(on) {
+    const prev = _smkSuppressing;
+    _smkSuppressing = true;
+    try { return suppressVollchSpireInner(on); } finally { _smkSuppressing = prev; }
+  }
+  function suppressVollchSpireInner(on) {
     const result = { on: !!on, applied: false, restored: false, missing: [], localPatched: false };
     try {
       if (on) {
@@ -2633,6 +2690,7 @@ function g_weaponPower(mech,power){
           backup = {};
           VOLLCH_SPIRE_KEYS.forEach((k) => {
             const v = readVollchFlag(k);
+            if (v === false && k.indexOf('bld_s') === 0) { backup[k] = true; return; } // fix: 无备份时读到的“关”视为旧版遗留，按默认“开”备份
             if (v != null) backup[k] = v;
             else {
               try {
@@ -2658,6 +2716,8 @@ function g_weaponPower(mech,power){
         let backup = null;
         try { backup = JSON.parse(localStorage.getItem(VOLLCH_BACKUP_KEY) || 'null'); } catch (e) {}
         if (backup && typeof backup === 'object') {
+          // fix: 旧版备份里记下的“关”多半是上一轮接管留下的，按默认“开”还原（bat* 保持原样）
+          Object.keys(backup).forEach((k) => { if (k.indexOf('bld_s') === 0 && backup[k] === false) backup[k] = true; });
           Object.entries(backup).forEach(([k, v]) => setVollchFlag(k, !!v));
           patchVollchSettingsLocal(backup);
         }
@@ -2732,7 +2792,7 @@ function g_weaponPower(mech,power){
     return !!(glob && glob.portal && glob.portal.purifier && document.getElementById('portal-purifier'));
   }
   function spireFourTick(reason) {
-    if (!CFG.autoSpireFour || !isSpireReady()) return { skipped: 'off' };
+    if (!CFG.autoSpireFour || !isSpireReady()) { syncVollchSpire(); return { skipped: 'off' }; }
     const glob = g();
     if (!glob || !glob.portal || !glob.portal.purifier) return { skipped: 'no-spire' };
     suppressVollchSpire(true);
@@ -2778,7 +2838,7 @@ function g_weaponPower(mech,power){
     if (spireFourTimer) { clearInterval(spireFourTimer); spireFourTimer = 0; }
     if (spireFourPowerTimer) { clearInterval(spireFourPowerTimer); spireFourPowerTimer = 0; }
     if (CFG.autoSpireFour) {
-      suppressVollchSpire(true);
+      syncVollchSpire();
       spireFourTick('enable');
       spireFourTimer = setInterval(() => spireFourTick('tick'), Math.max(1000, CFG.spireFourIntervalMs || 2000));
       spireFourPowerTimer = setInterval(() => {
@@ -3640,4 +3700,14 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     } catch (e) {}
   }, 2000);
   startWatch();
+  // fix: 机甲实验室出现前也检查：没有四件套时交还/修复主脚本的四件套开关
+  setInterval(() => {
+    try {
+      const glob = g();
+      if (glob && glob.portal && !smkSpireFourPresent()) {
+        if (smkHasSpireBackup()) suppressVollchSpire(false);
+        else repairLegacySpireOff();
+      }
+    } catch (e) {}
+  }, 5000);
 })();

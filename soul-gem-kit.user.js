@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         尖塔灵魂石工具箱
 // @namespace    evolve-soul-gem-kit
-// @version      1.2.4
+// @version      1.2.5
 // @description  爬塔时临时开启：引诱装置开满、军人船员尽量压到 0，士兵移入地狱多派巡逻，以尽量提高灵魂宝石掉率；可适时建造灵魂宝石三件套（默认关），并可关闭已有掠食者无人机以免抢巡逻掉宝。优先于主脚本的地狱/舰队船员控制，关闭后还原。不干扰绯绯色金转补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
@@ -1789,6 +1789,22 @@
     const el = document.querySelector('input.script_' + key);
     return !!(el && !!el.checked === !!value);
   }
+  // fix: 接管期间若主脚本开关被改回“开”（用户手动/导入设置），视为用户的新原值并记入备份，记为新的原值，交还时按“开”还原（接管期间仍会被改回关）。
+  let _sgkSuppressing = false;
+  document.addEventListener('change', (e) => {
+    if (_sgkSuppressing) return;
+    const t = e.target;
+    if (!t || !t.classList || !t.checked) return;
+    let key = null;
+    t.classList.forEach((c) => { if (!key && c.indexOf('script_') === 0) key = c.slice(7); });
+    if (!key) return;
+    try {
+      if (vollchConflictKeys().indexOf(key) < 0) return;
+      const backup = JSON.parse(localStorage.getItem(VOLLCH_BACKUP_KEY) || 'null');
+      if (!backup || typeof backup !== 'object') return;
+      if (backup[key] !== true) { backup[key] = true; localStorage.setItem(VOLLCH_BACKUP_KEY, JSON.stringify(backup)); }
+    } catch (err) {}
+  }, true);
   function patchVollchSettingsLocal(patch) {
     try {
       const raw = JSON.parse(localStorage.getItem('settings') || '{}');
@@ -1816,6 +1832,65 @@
     // 只关双排桨的供能/Power（bld_s）。不要关智能开关 bld_s2、自动建造 bat，也不关运输船或 autoSupply。
     keys.push('bld_s_portal-bireme');
     return keys.filter((k) => SUPPLY_PIPE_FLAGS.indexOf(k) < 0);
+  }
+  // fix: 1.2.4 及以前可能在未备份的情况下把这些键留在“关”；首次接管且没有备份时不把这种“关”当作原值。
+  const LEGACY_FORCED_OFF_KEYS = (function () {
+    const out = [];
+    MIL_SHIPS.forEach((x) => { out.push('bld_s_galaxy-' + x, 'bld_s2_galaxy-' + x); });
+    out.push('bld_s_portal-attractor', 'bld_s2_portal-attractor');
+    ['war_droid', 'repair_droid', 'war_drone'].forEach((x) => { out.push('bld_s_portal-' + x, 'bld_s2_portal-' + x, 'batportal-' + x); });
+    out.push('bld_s_portal-bireme');
+    return out;
+  })();
+  // fix: 只有真正在爬塔时才接管（尖塔进度>0 或已过第 1 层，与自动启用判定一致）
+  function sgkTakeoverActive() {
+    if (!CFG.enabled) return false;
+    try {
+      const real = g();
+      if (!real || !real.portal || !real.portal.fortress) return false;
+      if (real.race && real.race.warlord) return false;
+      const sp = real.portal.spire;
+      if (!sp || typeof sp.count !== 'number') return false;
+      return (Number(sp.progress) || 0) > 0 || sp.count > 1;
+    } catch (e) { return false; }
+  }
+  // fix: 旧版遗留且没有备份的“关”：未在爬塔、也没有备份时，每次加载检查一次并恢复为默认“开”
+  let _sgkLegacyChecked = false;
+  function repairLegacyVollchOff() {
+    if (_sgkLegacyChecked) return false;
+    let has = false;
+    try { has = !!localStorage.getItem(VOLLCH_BACKUP_KEY); } catch (e) {}
+    if (has || sgkTakeoverActive()) { _sgkLegacyChecked = true; return false; }
+    const real = g();
+    if (!real || !real.portal) return false; // 游戏状态未就绪，稍后再查
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem('settings') || 'null'); } catch (e) { return false; }
+    if (!raw || typeof raw !== 'object') return false;
+    _sgkLegacyChecked = true;
+    const patch = {};
+    LEGACY_FORCED_OFF_KEYS.filter((k) => k.indexOf('bld_s') === 0).forEach((k) => { // bat* 默认可能为关，不修复
+      const el = document.querySelector('input.script_' + k);
+      const cur = el ? !!el.checked : (Object.prototype.hasOwnProperty.call(raw, k) ? !!raw[k] : null);
+      if (cur === false) patch[k] = true;
+    });
+    const keys = Object.keys(patch);
+    if (!keys.length) return false;
+    const prev = _sgkSuppressing;
+    _sgkSuppressing = true;
+    try {
+      withVollchSettingsRaw(() => { keys.forEach((k) => setVollchFlag(k, true)); });
+    } finally { _sgkSuppressing = prev; }
+    patchVollchSettingsLocal(patch);
+    try { console.log('[尖塔灵魂石工具箱] 已恢复旧版遗留关闭的主脚本开关', keys); } catch (e) {}
+    return true;
+  }
+  function syncVollchTakeover() {
+    const want = sgkTakeoverActive();
+    let has = false;
+    try { has = !!localStorage.getItem(VOLLCH_BACKUP_KEY); } catch (e) {}
+    if (want) return suppressVollchHell(true);
+    if (has) return suppressVollchHell(false);
+    return { skipped: 'idle' };
   }
   function trioPowerKeys() {
     const keys = [];
@@ -1931,6 +2006,11 @@
   }
 
   function suppressVollchHell(on) {
+    const prevSuppressing = _sgkSuppressing;
+    _sgkSuppressing = true;
+    try { return suppressVollchHellInner(on); } finally { _sgkSuppressing = prevSuppressing; }
+  }
+  function suppressVollchHellInner(on) {
     const result = { on: !!on, applied: false, restored: false, missing: [], localPatched: false, domReady: false, recollapsed: false, overridesCleared: [] };
     try {
       const keys = vollchConflictKeys();
@@ -1942,7 +2022,8 @@
         keys.forEach((k) => {
           if (Object.prototype.hasOwnProperty.call(backup, k)) return;
           const v = readVollchFlag(k);
-          if (v != null) backup[k] = v;
+          if (v === false && k.indexOf('bld_s') === 0 && LEGACY_FORCED_OFF_KEYS.indexOf(k) >= 0) backup[k] = true; // fix: 旧版遗留的“关”不是用户原值，按默认“开”备份
+          else if (v != null) backup[k] = v;
           else {
             try {
               const raw = JSON.parse(localStorage.getItem('settings') || '{}');
@@ -1997,6 +2078,12 @@
       } else {
         let backup = null;
         try { backup = JSON.parse(localStorage.getItem(VOLLCH_BACKUP_KEY) || 'null'); } catch (e) {}
+        if (backup && typeof backup === 'object') {
+          // fix: 旧版备份里记下的“关”多半是上一轮接管留下的，按默认“开”还原（bat* 默认可能为关，保持原样）
+          Object.keys(backup).forEach((k) => {
+            if (k !== '__overrides' && k.indexOf('bld_s') === 0 && backup[k] === false && LEGACY_FORCED_OFF_KEYS.indexOf(k) >= 0) backup[k] = true;
+          });
+        }
         const table = ensureBuildingSettingsTable();
         result.table = { ready: table.ready, opened: table.opened };
         if (backup && typeof backup === 'object') {
@@ -2072,7 +2159,7 @@
       lastTick = { skipped: 'warlord', at: Date.now() };
       return lastTick;
     }
-    const vollchSup = suppressVollchHell(true);
+    const vollchSup = syncVollchTakeover();
 
     let crewPlan = null;
     let reservedCrew;
@@ -2210,7 +2297,7 @@
       ratesAnchor = null;
       shipAnchor = null;
       crewLocked = false;
-      suppressVollchHell(true);
+      syncVollchTakeover();
       tick(reason || 'enable');
       tickTimer = setInterval(() => { try { tick('tick'); } catch (e) {} }, 2000);
       powerTimer = setInterval(() => {
@@ -2231,7 +2318,11 @@
     try {
       const real = liveGlobal() || g();
       const sp = readSpire(real);
-      if (!sp) return;
+      if (!sp) {
+        // fix: 本局还没有尖塔（例如重置后）：若仍处于接管状态则交还主脚本开关
+        try { if (localStorage.getItem(VOLLCH_BACKUP_KEY)) suppressVollchHell(false); } catch (e) {}
+        return;
+      }
       if (lastSpireCount != null && sp.count > lastSpireCount) {
         if (CFG.manualOffFloor != null && CFG.manualOffFloor !== sp.count) {
           CFG.manualOffFloor = null;
@@ -2239,6 +2330,10 @@
         }
       }
       lastSpireCount = sp.count;
+      if (CFG.enabled && !isClimbingSpire(sp)) {
+        // fix: 已启用但当前没有在爬塔（例如重置后、尚未到尖塔）：交还主脚本开关
+        try { if (localStorage.getItem(VOLLCH_BACKUP_KEY)) suppressVollchHell(false); } catch (e) {}
+      }
       if (!CFG.autoStartClimb || CFG.enabled) return;
       if (!isClimbingSpire(sp)) return;
       if (CFG.manualOffFloor != null && CFG.manualOffFloor === sp.count) return;
@@ -2664,7 +2759,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
         const prevShutdown = CFG.shutdownDrones;
         syncCfgFromUi();
         if (CFG.enabled) {
-          suppressVollchHell(true);
+          syncVollchTakeover();
           if (id === 'sgk-shutdown-drones' && prevShutdown && !CFG.shutdownDrones) {
             try { applyWarDronePower(false); } catch (e) {}
           }
@@ -2776,7 +2871,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
       });
       mo.observe(document.body, { childList: true, subtree: true });
     } catch (e) {}
-    setInterval(() => { schedulePlace(); climbWatch(); }, 2000);
+    setInterval(() => { schedulePlace(); climbWatch(); try { repairLegacyVollchOff(); } catch (e) {} }, 2000);
   }
   if (!boot()) {
     const bootTimer = setInterval(() => { if (boot()) clearInterval(bootTimer); }, 1000);

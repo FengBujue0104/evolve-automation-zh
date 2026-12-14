@@ -8,7 +8,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { handleRequest, extractMeta, SCRIPTS, NODESEEK_SCRIPTS } from "./worker.js";
+import { handleRequest, extractMeta, SCRIPTS, NODESEEK_SCRIPTS, MISC_SCRIPTS, THIRD_PARTY } from "./worker.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const localRepo = process.env.SCRIPT_DIR || "/workspace/evolve-automation-zh";
@@ -154,27 +154,157 @@ const nsIdxBody = await nsIdx.text();
 assert(nsIdx.status === 200 && nsIdxBody.includes("/nodeseek/nodeseek-pro-max.user.js"), "/nodeseek/ index lists scripts");
 assert(!idxBody.includes("nodeseek"), "root index unchanged (no nodeseek entries)");
 
+// Stub fetch serving all three repos plus the saved third-party headers.
+const allFetch = async (url) => {
+  const u = String(url);
+  const tp = {
+    "https://raw.githubusercontent.com/the1812/Bilibili-Evolved/preview/dist/bilibili-evolved.preview.user.js": "tp1.js",
+    "https://www.dadiyouhui02.cn/tampermonkey/baiduga.user.js": "tp2.js",
+  };
+  const tpDir = "/workspace/scripts-index/t42";
+  if (tp[u]) return new Response(readFileSync(join(tpDir, tp[u]), "utf8"), { status: 200 });
+  for (const t of THIRD_PARTY) if (u === t.headerUrl) {
+    const res = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" } });
+    return res;
+  }
+  const repos = [
+    ["https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/", localRepo],
+    ["https://raw.githubusercontent.com/FengBujue0104/nodeseek-scripts/main/", nodeseekRepo],
+    ["https://raw.githubusercontent.com/FengBujue0104/userscripts/main/", process.env.MISC_DIR || "/workspace/userscripts-repo"],
+  ];
+  for (const [pre, dir] of repos) {
+    if (u.startsWith(pre)) {
+      const file = u.slice(pre.length);
+      if (!file.includes("/") && existsSync(join(dir, file))) return new Response(readFileSync(join(dir, file), "utf8"), { status: 200 });
+    }
+  }
+  return new Response("missing", { status: 404 });
+};
+
 console.log("\n== unit: HTML index: 一键检查全部更新 ==");
 {
   const htmlReq = new Request("https://scripts.fengbujue.com/", { headers: { Accept: "text/html" } });
-  const htmlRes = await handleRequest(htmlReq, env, { fetchImpl: routedFetch });
+  const htmlRes = await handleRequest(htmlReq, env, { fetchImpl: allFetch });
   const html = await htmlRes.text();
   assert(htmlRes.status === 200 && (htmlRes.headers.get("Content-Type") || "").startsWith("text/html"), "HTML index 200 text/html");
   assert(html.includes('id="checkAllBtn"') && html.includes("一键检查全部更新"), "HTML index has 一键检查全部更新 button");
   assert(html.includes('id="checkAllTable"') && html.includes('id="openNextBtn"'), "HTML index has result table and sequential open button");
-  const cards = [...html.matchAll(/<article class="card" data-script data-name="[^"]*" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)">/g)];
-  assert(cards.length === SCRIPTS.length + NODESEEK_SCRIPTS.length, `every card carries data attributes (${cards.length})`);
-  for (const [, path, meta, ver] of cards) {
-    assert(meta === path.replace(/\.user\.js$/, ".meta.js"), `card ${path} meta path ${meta}`);
-    const mres = await handleRequest(new Request("https://scripts.fengbujue.com" + meta), env, { fetchImpl: routedFetch });
+  const cards = [...html.matchAll(/<article class="card" data-script data-cat="([^"]+)" data-name="[^"]*" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)">/g)];
+  assert(cards.length === SCRIPTS.length + NODESEEK_SCRIPTS.length + MISC_SCRIPTS.length + THIRD_PARTY.length, `every card carries data attributes (${cards.length})`);
+  for (const [, cat, path, meta, ver] of cards) {
+    if (cat !== "thirdparty") assert(meta === path.replace(/\.user\.js$/, ".meta.js"), `card ${path} meta path ${meta}`);
+    else assert(meta.startsWith("/third-party/") && path.startsWith("https://"), `third-party card ${path} uses worker header endpoint ${meta}`);
+    const mres = await handleRequest(new Request("https://scripts.fengbujue.com" + meta), env, { fetchImpl: allFetch });
     assert(mres.status === 200 && headerVersion(await mres.text()) === ver, `card ${path} data-version ${ver} matches served .meta.js`);
   }
   const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || "";
   assert(js.length > 0, "inline check script present");
   try { new Function(js); assert(true, "inline check script parses"); } catch (e) { assert(false, "inline check script parses: " + e.message); }
   assert(js.includes("cache: \"no-store\"") && js.includes("?_="), "check fetch bypasses cache");
-  const txt = await call("/", { fetchImpl: routedFetch });
+  const txt = await call("/", { fetchImpl: allFetch });
   assert(!(await txt.text()).includes("checkAllBtn"), "plain-text index unchanged (no button markup)");
+}
+
+
+console.log("\n== unit: /misc/ prefix (third repo) + third-party headers + categories ==");
+{
+  const miscRepo = process.env.MISC_DIR || "/workspace/userscripts-repo";
+  const tpDir = "/workspace/scripts-index/t42";
+  const tpFiles = {
+    "https://raw.githubusercontent.com/the1812/Bilibili-Evolved/preview/dist/bilibili-evolved.preview.user.js": "tp1.js",
+    "https://www.dadiyouhui02.cn/tampermonkey/baiduga.user.js": "tp2.js",
+    "https://update.greasyfork.org/scripts/499657/%E5%B0%8F%E8%AF%B4%E9%A1%B5%E9%9D%A2%E4%BC%AA%E8%A3%85%7C%E5%B0%8F%E8%AF%B4%E9%A1%B5%E9%9D%A2%E7%B2%BE%E7%AE%80%7C%E8%B5%B7%E7%82%B9%E9%A1%B5%E9%9D%A2%E4%BC%AA%E8%A3%85%7C%E7%95%AA%E8%8C%84%E9%A1%B5%E9%9D%A2%E4%BC%AA%E8%A3%85%7C%E7%AC%94%E8%B6%A3%E9%98%81%E9%A1%B5%E9%9D%A2%E4%BC%AA%E8%A3%85.meta.js": "tp4.js",
+    "https://update.greasyfork.org/scripts/419081/%E7%9F%A5%E4%B9%8E%E5%A2%9E%E5%BC%BA.meta.js": "tp6.js",
+  };
+  const seen2 = [];
+  const f3 = async (url, init) => {
+    const u = String(url);
+    seen2.push({ u, ua: init && init.headers && init.headers["User-Agent"] });
+    if (tpFiles[u] && existsSync(join(tpDir, tpFiles[u]))) return new Response(readFileSync(join(tpDir, tpFiles[u]), "utf8"), { status: 200 });
+    const repos = [
+      ["https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/", localRepo],
+      ["https://raw.githubusercontent.com/FengBujue0104/nodeseek-scripts/main/", nodeseekRepo],
+      ["https://raw.githubusercontent.com/FengBujue0104/userscripts/main/", miscRepo],
+    ];
+    for (const [pre, dir] of repos) {
+      if (u.startsWith(pre)) {
+        const file = u.slice(pre.length);
+        if (!file.includes("/") && existsSync(join(dir, file))) return new Response(readFileSync(join(dir, file), "utf8"), { status: 200 });
+      }
+    }
+    return new Response("missing", { status: 404 });
+  };
+  const c = (path, method = "GET") => handleRequest(new Request("https://scripts.fengbujue.com" + path, { method }), env, { fetchImpl: f3 });
+
+  for (const file of MISC_SCRIPTS) {
+    const local = readFileSync(join(miscRepo, file), "utf8");
+    const ver = headerVersion(local);
+    seen2.length = 0;
+    const res = await c("/misc/" + file);
+    assert(res.status === 200, "/misc/" + file + " 200 (got " + res.status + ")");
+    assert(seen2[0] && seen2[0].u === "https://raw.githubusercontent.com/FengBujue0104/userscripts/main/" + file, "/misc/" + file + " upstream is userscripts repo");
+    assert((res.headers.get("Content-Type") || "").startsWith("text/javascript"), "/misc/" + file + " Content-Type");
+    assert((await res.text()) === local, "/misc/" + file + " body matches");
+    const meta = await c("/misc/" + file.replace(/\.user\.js$/, ".meta.js"));
+    const metaBody = await meta.text();
+    assert(meta.status === 200 && metaBody === extractMeta(local) && headerVersion(metaBody) === ver, "/misc/ meta " + file + " header only, @version " + ver);
+    assert(metaBody.includes("https://scripts.fengbujue.com/misc/" + file), file + " @downloadURL points to /misc/");
+    assert((await c("/" + file)).status === 404, "/" + file + " without prefix 404");
+    assert((await c("/nodeseek/" + file)).status === 404, "/nodeseek/" + file + " 404");
+  }
+  for (const file of [...SCRIPTS, ...NODESEEK_SCRIPTS]) assert((await c("/misc/" + file)).status === 404, "/misc/" + file + " 404");
+  for (const bad of ["/misc/x/zhihu-moyu.user.js", "/misc/%2e%2e%2fzhihu-moyu.user.js"]) assert((await c(bad)).status === 404, "bad path " + bad + " 404");
+  const mi = await c("/misc/");
+  assert(mi.status === 200 && (await mi.text()).includes("/misc/zhihu-moyu.user.js"), "/misc/ index lists zhihu-moyu");
+
+  for (const tp of THIRD_PARTY) {
+    seen2.length = 0;
+    const res = await c("/third-party/" + tp.id + ".meta.js");
+    const body = await res.text();
+    assert(res.status === 200, "/third-party/" + tp.id + ".meta.js 200 (got " + res.status + ")");
+    assert(seen2.length === 1 && seen2[0].u === tp.headerUrl, tp.id + " fetched from whitelisted original URL" + (tp.headerUrl.endsWith(".meta.js") ? " (.meta.js)" : ""));
+    assert(seen2[0] && /Mozilla/.test(seen2[0].ua || ""), tp.id + " fetched with browser User-Agent");
+    assert((res.headers.get("Content-Type") || "").startsWith("text/javascript"), tp.id + " Content-Type");
+    assert(/max-age=(60|120|180|300)\b/.test(res.headers.get("Cache-Control") || "") && !/no-store/.test(res.headers.get("Cache-Control") || ""), tp.id + " short cache (" + res.headers.get("Cache-Control") + ")");
+    assert(body.startsWith("// ==UserScript==") && body.trimEnd().endsWith("// ==/UserScript=="), tp.id + " header block only");
+    assert(!!headerVersion(body), tp.id + " header has @version " + headerVersion(body));
+    const head = await c("/third-party/" + tp.id + ".meta.js", "HEAD");
+    assert(head.status === 200 && (await head.text()) === "", "HEAD third-party " + tp.id);
+    assert((await c("/third-party/" + tp.id + ".user.js")).status === 404, "/third-party/" + tp.id + ".user.js not rehosted (404)");
+  }
+  for (const bad of ["/third-party/", "/third-party/other.meta.js", "/third-party/baiduga.meta.js/x", "/third-party/https:%2F%2Fexample.com%2Fa.meta.js"]) {
+    assert((await c(bad)).status === 404, "non-whitelisted " + bad + " 404");
+  }
+
+  const txt = await (await c("/?format=txt")).text();
+  assert(txt.includes("/misc/zhihu-moyu.user.js") && txt.includes("/misc/zhihu-moyu.meta.js"), "plain-text index lists /misc/zhihu-moyu");
+  for (const tp of THIRD_PARTY) assert(txt.includes(tp.installUrl) && txt.includes("/third-party/" + tp.id + ".meta.js"), "plain-text index lists third-party " + tp.id);
+
+  const html = await (await handleRequest(new Request("https://scripts.fengbujue.com/", { headers: { Accept: "text/html" } }), env, { fetchImpl: f3 })).text();
+  const total = SCRIPTS.length + NODESEEK_SCRIPTS.length + MISC_SCRIPTS.length + THIRD_PARTY.length;
+  const cards = [...html.matchAll(/<article class="card" data-script data-cat="([^"]+)" data-name="([^"]*)" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)">/g)];
+  assert(cards.length === total, "HTML lists all " + total + " scripts (" + cards.length + ")");
+  const byCat = {};
+  for (const m of cards) byCat[m[1]] = (byCat[m[1]] || 0) + 1;
+  assert(byCat.evolve === 4 && byCat.nodeseek === 3 && byCat.misc === MISC_SCRIPTS.length && byCat.thirdparty === 4, "cards per category " + JSON.stringify(byCat));
+  assert(html.includes('id="misc"') && html.includes("知乎 / 其他") && html.includes('id="thirdparty"') && html.includes("第三方脚本"), "HTML has 知乎 / 其他 and 第三方脚本 sections");
+  const tpCards = cards.filter((m) => m[1] === "thirdparty");
+  for (const m of tpCards) {
+    const tp = THIRD_PARTY.find((x) => x.installUrl === m[3].replace(/&amp;/g, "&"));
+    assert(!!tp, "third-party card install link is original URL: " + m[2]);
+    assert(tp && m[4] === "/third-party/" + tp.id + ".meta.js", "third-party card " + m[2] + " checks via worker endpoint");
+  }
+  assert(html.includes('data-name="知乎增强"'), "localized @name:zh-CN used for 知乎增强");
+  for (const m of cards) {
+    const metaRes = await c(m[4]);
+    assert(metaRes.status === 200 && headerVersion(await metaRes.text()) === m[5], "card " + m[2] + " data-version " + m[5] + " matches " + m[4]);
+  }
+  assert(html.includes('id="checkAllBtn"'), "global 一键检查全部更新 kept");
+  for (const cat of ["evolve", "nodeseek", "misc", "thirdparty"]) {
+    assert(html.includes('data-check-cat="' + cat + '"') && html.includes('data-cat-table="' + cat + '"') && html.includes('data-open-next="' + cat + '"'), "category " + cat + " has its own check button, table and sequential opener");
+  }
+  const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || "";
+  try { new Function(js); assert(true, "inline check script parses (with categories)"); } catch (e) { assert(false, "inline check script parses: " + e.message); }
 }
 
 if (process.env.LIVE === "1") {

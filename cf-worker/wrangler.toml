@@ -16,3 +16,6 @@ GITHUB_REF = "main"
 # /nodeseek/* paths proxy this second repo
 NODESEEK_REPO = "nodeseek-scripts"
 NODESEEK_REF = "main"
+# /misc/* paths proxy this third repo (other own scripts, e.g. 知乎摸鱼阅读)
+MISC_REPO = "userscripts"
+MISC_REF = "main"

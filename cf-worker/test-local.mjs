@@ -187,9 +187,9 @@ console.log("\n== unit: HTML index: 一键检查全部更新 ==");
   const htmlRes = await handleRequest(htmlReq, env, { fetchImpl: allFetch });
   const html = await htmlRes.text();
   assert(htmlRes.status === 200 && (htmlRes.headers.get("Content-Type") || "").startsWith("text/html"), "HTML index 200 text/html");
-  assert(html.includes('id="checkAllBtn"') && html.includes("一键检查全部更新"), "HTML index has 一键检查全部更新 button");
-  assert(html.includes('id="checkAllTable"') && html.includes('id="openNextBtn"'), "HTML index has result table and sequential open button");
-  const cards = [...html.matchAll(/<article class="card" data-script data-cat="([^"]+)" data-name="[^"]*" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)">/g)];
+  assert(html.includes('id="check-all"') && html.includes('data-check="all"') && html.includes("检查全部更新"), "HTML index has 检查全部更新 button");
+  assert(html.includes('id="checkAllStatus"') && html.includes('class="card-state-slot"'), "HTML index has check status and per-card state slots (reference UI)");
+  const cards = [...html.matchAll(/<article id="[^"]*" class="script-card reveal" data-script="" data-cat="([^"]+)" data-name="[^"]*" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)"/g)];
   assert(cards.length === SCRIPTS.length + NODESEEK_SCRIPTS.length + MISC_SCRIPTS.length + THIRD_PARTY.length, `every card carries data attributes (${cards.length})`);
   for (const [, cat, path, meta, ver] of cards) {
     if (cat !== "thirdparty") assert(meta === path.replace(/\.user\.js$/, ".meta.js"), `card ${path} meta path ${meta}`);
@@ -200,9 +200,9 @@ console.log("\n== unit: HTML index: 一键检查全部更新 ==");
   const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || "";
   assert(js.length > 0, "inline check script present");
   try { new Function(js); assert(true, "inline check script parses"); } catch (e) { assert(false, "inline check script parses: " + e.message); }
-  assert(js.includes("cache: \"no-store\"") && js.includes("?_="), "check fetch bypasses cache");
+  assert(js.includes("cache: \"no-store\"") && js.includes('searchParams.set("_", Date.now()'), "check fetch bypasses cache");
   const txt = await call("/", { fetchImpl: allFetch });
-  assert(!(await txt.text()).includes("checkAllBtn"), "plain-text index unchanged (no button markup)");
+  assert(!(await txt.text()).includes("check-all"), "plain-text index unchanged (no button markup)");
 }
 
 
@@ -282,12 +282,12 @@ console.log("\n== unit: /misc/ prefix (third repo) + third-party headers + categ
 
   const html = await (await handleRequest(new Request("https://scripts.fengbujue.com/", { headers: { Accept: "text/html" } }), env, { fetchImpl: f3 })).text();
   const total = SCRIPTS.length + NODESEEK_SCRIPTS.length + MISC_SCRIPTS.length + THIRD_PARTY.length;
-  const cards = [...html.matchAll(/<article class="card" data-script data-cat="([^"]+)" data-name="([^"]*)" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)">/g)];
+  const cards = [...html.matchAll(/<article id="[^"]*" class="script-card reveal" data-script="" data-cat="([^"]+)" data-name="([^"]*)" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)"/g)];
   assert(cards.length === total, "HTML lists all " + total + " scripts (" + cards.length + ")");
   const byCat = {};
   for (const m of cards) byCat[m[1]] = (byCat[m[1]] || 0) + 1;
   assert(byCat.evolve === 4 && byCat.nodeseek === 3 && byCat.misc === MISC_SCRIPTS.length && byCat.thirdparty === 4, "cards per category " + JSON.stringify(byCat));
-  assert(html.includes('id="misc"') && html.includes("知乎 / 其他") && html.includes('id="thirdparty"') && html.includes("第三方脚本"), "HTML has 知乎 / 其他 and 第三方脚本 sections");
+  assert(html.includes('id="misc"') && html.includes("其他脚本") && html.includes('id="thirdparty"') && html.includes("第三方脚本"), "HTML has 知乎 / 其他 and 第三方脚本 sections");
   const tpCards = cards.filter((m) => m[1] === "thirdparty");
   for (const m of tpCards) {
     const tp = THIRD_PARTY.find((x) => x.installUrl === m[3].replace(/&amp;/g, "&"));
@@ -299,9 +299,9 @@ console.log("\n== unit: /misc/ prefix (third repo) + third-party headers + categ
     const metaRes = await c(m[4]);
     assert(metaRes.status === 200 && headerVersion(await metaRes.text()) === m[5], "card " + m[2] + " data-version " + m[5] + " matches " + m[4]);
   }
-  assert(html.includes('id="checkAllBtn"'), "global 一键检查全部更新 kept");
+  assert(html.includes('id="check-all"') && html.includes('data-check="all"'), "global 检查全部更新 kept");
   for (const cat of ["evolve", "nodeseek", "misc", "thirdparty"]) {
-    assert(html.includes('data-check-cat="' + cat + '"') && html.includes('data-cat-table="' + cat + '"') && html.includes('data-open-next="' + cat + '"'), "category " + cat + " has its own check button, table and sequential opener");
+    assert(html.includes('data-cat-check="' + cat + '"') && html.includes('data-check="' + cat + '"'), "category " + cat + " has its own check button");
   }
   const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || "";
   try { new Function(js); assert(true, "inline check script parses (with categories)"); } catch (e) { assert(false, "inline check script parses: " + e.message); }

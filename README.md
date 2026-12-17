@@ -6,7 +6,7 @@
 
 安装和自动更新都走 `https://scripts.fengbujue.com/`（Cloudflare Worker 镜像，国内比 GitHub raw 更容易打开）。脚本头里的 `@updateURL` / `@downloadURL` 也指向这里。
 
-- **Evolve 自动化（简体中文版）** `3.3.1.152-zh.14`：[安装脚本](https://scripts.fengbujue.com/evolve_automation_zh.user.js)（[更新检查](https://scripts.fengbujue.com/evolve_automation_zh.meta.js)）
+- **Evolve 自动化（简体中文版）** `3.3.1.152-zh.15`：[安装脚本](https://scripts.fengbujue.com/evolve_automation_zh.user.js)（[更新检查](https://scripts.fengbujue.com/evolve_automation_zh.meta.js)）
 - **尖塔机甲工具箱** `1.8.0`：[安装脚本](https://scripts.fengbujue.com/spire-mech-kit.user.js)（[更新检查](https://scripts.fengbujue.com/spire-mech-kit.meta.js)）
 - **尖塔灵魂石工具箱** `1.2.3`：[安装脚本](https://scripts.fengbujue.com/soul-gem-kit.user.js)（[更新检查](https://scripts.fengbujue.com/soul-gem-kit.meta.js)）
 - **禁食工具箱** `1.0.2`：[安装脚本](https://scripts.fengbujue.com/fasting-kit.user.js)（[更新检查](https://scripts.fengbujue.com/fasting-kit.meta.js)）
@@ -24,6 +24,10 @@ GitHub raw 备份：[主脚本](https://raw.githubusercontent.com/FengBujue0104/
 ## 说明
 
 中文主脚本基于 [Vollch/Evolve-Automation](https://github.com/Vollch/Evolve-Automation) 3.3.1.152，界面汉化并统一了外观。设置键和导入导出格式与原版兼容，已有设置可以照常导入。zh.12、机甲 1.6.2、灵魂石 1.2.3、禁食 1.0.2 只在脚本头增加了 `evolve.fengbujue.com` 的匹配，功能和上一版相同。
+
+### zh.15 更新（2026-12-17）
+
+- **修复展开触发器等设置页时因汉化重复写入导致的卡死**：词典里有映射到自身的词条（如 "A.R.P.A."），界面汉化会把相同的文字再写回一次，写回又触发翻译观察器，形成死循环。现在译文和原文相同时不再写回，展开触发器等内容较多的设置页不再卡死。
 
 ### zh.14 更新（2026-12-08）
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Evolve 自动化（简体中文版）
 // @namespace    evolve-automation-zh
-// @version      3.3.1.152-zh.14
+// @version      3.3.1.152-zh.15
 // @description  Vollch Evolve-Automation 的简体中文版：界面汉化、游戏外观统一、主界面圆点开关、微软雅黑字体。zh.13 起修复仙女座船员上限、科学家/拾荒者分配、知识墙临时换政体与总督；设置可互相导入。
 // @author       Fafnir
 // @author       TMVictor
@@ -20978,7 +20978,10 @@
             const z = t(k);
             if (!z) return;
             const lead = raw.match(/^\s*/)[0], trail = raw.match(/\s*$/)[0];
-            n.nodeValue = lead + z + trail;
+            // zh.15：译文与原文相同（如词典里的 "A.R.P.A."）时不要写回，否则 characterData 变更会再次触发
+            // 翻译观察器，形成死循环，展开触发器等含大量此类文本的设置页时页面卡死
+            const nv = lead + z + trail;
+            if (nv !== raw) n.nodeValue = nv;
             // 表格里的游戏对象：附带灰色英文原名，搜索框中英文都能搜到
             if (objName(k) && p.nodeName !== 'OPTION' && p.closest && p.closest('td') && !p.querySelector('.ea-zh-en')) {
                 const en = document.createElement('span');
@@ -20991,7 +20994,7 @@
                 const v = el.getAttribute && el.getAttribute(a);
                 if (v && /[A-Za-z]{2}/.test(v)) {
                     const z = t(v);
-                    if (z) el.setAttribute(a, z);
+                    if (z && z !== v) el.setAttribute(a, z);
                 }
             }
         }

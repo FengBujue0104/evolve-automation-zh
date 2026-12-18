@@ -228,7 +228,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.2';
   const SETTINGS_KEY = 'fsk-settings';
   const COLLAPSE_KEY = 'fsk-collapsed';
   const Plan = (typeof FastingKitPlan !== 'undefined' && FastingKitPlan) ? FastingKitPlan : null;

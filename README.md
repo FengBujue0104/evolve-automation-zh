@@ -26,7 +26,7 @@
 
 | 脚本 | 版本 | 安装 | 更新检查 | GitHub raw 备份 |
 | --- | --- | --- | --- | --- |
-| Evolve 自动化（简体中文版） | `3.3.1.152-zh.16` | [安装](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
+| Evolve 自动化（简体中文版） | `3.3.1.152-zh.17` | [安装](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
 | 尖塔机甲工具箱 | `1.8.2` | [安装](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
 | 尖塔灵魂石工具箱 | `1.2.5` | [安装](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
 | 禁食工具箱 | `1.0.2` | [安装](https://scripts.fengbujue.com/fasting-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/fasting-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/fasting-kit.user.js) |
@@ -79,6 +79,10 @@
 - 永恒立柱的详情（加成、已立柱/未立柱名单、巨塔段数）从 zh.10 起是常驻面板：点立柱按钮左上角的「详」小按钮打开，可以滚动，鼠标移开不会消失；点 ✕、面板外空白处或按 Esc 关闭。立柱按钮本身仍是游戏的「嵌入立柱」，脚本不拦截它。
 
 ### 更新日志
+
+**zh.17（2026-12-18）**
+- 突变费用按种族 id 估算：仅 `custom`、`hybrid`（自定义混血槽）、`sludge`、`ultra_sludge` 乘 10。地衣等混血属不再误乘 2；混血槽不再只乘 2（实际为 10）。
+- 灵魂石 / 机甲 / 禁食工具箱的面板和日志版本号与脚本头对齐（1.2.5 / 1.8.2 / 1.0.2）。
 
 **zh.16（2026-12-18）**
 - 修复仆从在拾荒者岗位隐藏但 force_scavenger 时不会被自动分配为拾荒者的问题。此时拾荒者只分配仆从，不分配普通工人；岗位开关、断点和优先级照常生效。
@@ -135,7 +139,7 @@ Installs and automatic updates go through [scripts.fengbujue.com](https://script
 
 | Script | Version | Install | Update check | GitHub raw mirror |
 | --- | --- | --- | --- | --- |
-| Evolve Automation (Simplified Chinese) | `3.3.1.152-zh.16` | [install](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
+| Evolve Automation (Simplified Chinese) | `3.3.1.152-zh.17` | [install](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
 | Spire Mech Toolbox (尖塔机甲工具箱) | `1.8.2` | [install](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
 | Spire Soul Gem Toolbox (尖塔灵魂石工具箱) | `1.2.5` | [install](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
 | Fasting Toolbox (禁食工具箱) | `1.0.2` | [install](https://scripts.fengbujue.com/fasting-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/fasting-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/fasting-kit.user.js) |
@@ -188,6 +192,10 @@ These were exported on 2026-11-16 with the main script, the mech toolbox and the
 - Since zh.10, the Eternal Pillar details (bonuses, races with and without a pillar, tower segments) open in a panel that stays open: click the small "详" button at the top left of the pillar button. The panel scrolls and doesn't disappear when the mouse moves away; close it with ✕, by clicking outside it, or with Esc. The pillar button itself is still the game's own "embed pillar" button, and the script doesn't intercept it.
 
 ### Changelog
+
+**zh.17 (2026-12-18)**
+- Mutation cost is estimated from the species id: only `custom`, `hybrid` (custom hybrid slot), `sludge`, and `ultra_sludge` are multiplied by 10. Hybrid-genus races such as lichen are no longer multiplied by 2; the hybrid slot is no longer multiplied by 2 (the game uses 10).
+- Soul gem / mech / fasting toolbox panel and log versions now match the script headers (1.2.5 / 1.8.2 / 1.0.2).
 
 **zh.16 (2026-12-18)**
 - Fixed servants not being automatically assigned to the scavenger job when the scavenger job is hidden but force_scavenger is active. In that case only servants are assigned to scavenging, never ordinary workers; the job toggle, breakpoints and priority still apply.

@@ -2688,7 +2688,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
     }
     injectStyle();
     panel = el('div', { id: 'soul-gem-kit' });
-    panel.innerHTML = '<div class="sgk-title" role="button" aria-expanded="true"><span class="sgk-caret">▾</span>尖塔灵魂石工具箱 v1.2.1 <span class="sgk-sub">爬塔时临时开启</span></div>';
+    panel.innerHTML = '<div class="sgk-title" role="button" aria-expanded="true"><span class="sgk-caret">▾</span>尖塔灵魂石工具箱 v1.2.5 <span class="sgk-sub">爬塔时临时开启</span></div>';
     statsEl = el('div', { id: 'sgk-stats', class: 'sgk-stats' });
     panel.appendChild(statsEl);
 
@@ -2785,7 +2785,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
         if (localStorage.getItem(VOLLCH_BACKUP_KEY)) suppressVollchHell(false);
         if (localStorage.getItem(DRONE_BACKUP_KEY)) applyWarDronePower(false);
       } catch (e) {}
-      log('尖塔灵魂石工具箱 v1.2.1 已挂载（默认关闭，开始爬塔后可自动启用）');
+      log('尖塔灵魂石工具箱 v1.2.5 已挂载（默认关闭，开始爬塔后可自动启用）');
       climbWatch();
     }
 

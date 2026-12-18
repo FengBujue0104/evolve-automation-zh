@@ -46,15 +46,11 @@
 | `novel-disguise` | 小说页面伪装\|小说页面精简\|… | `https://update.greasyfork.org/scripts/499657/….user.js` | 对应 `.meta.js` |
 | `zhihu-enhancement` | 知乎增强 | `https://update.greasyfork.org/scripts/419081/知乎增强.user.js` | 对应 `.meta.js` |
 
-`/third-party/<id>.meta.js` 由 Worker 在服务器端读取上表白名单中的原地址，只返回 `==UserScript==` 头（`text/javascript`，缓存 120 秒），供首页版本检查使用，绕开浏览器跨域限制。不在白名单里的 id 返回 404。请求带浏览器 User-Agent，因为 dadiyouhui02.cn 会拒绝非浏览器 UA（返回 509）。
+`/third-party/<id>.meta.js` 由 Worker 在服务器端读取上表白名单中的原地址，只返回 `==UserScript==` 头（`text/javascript`，缓存 120 秒），供首页第三方卡片显示版本、查看脚本头。不在白名单里的 id 返回 404。请求带浏览器 User-Agent，因为 dadiyouhui02.cn 会拒绝非浏览器 UA（返回 509）。
 
-## 首页的「一键检查全部更新」
+## 首页
 
-浏览器访问 `/` 时返回的 HTML 汇总页，在安装说明下方有「🔄 一键检查全部更新」按钮。点击后页面用带随机参数、`cache: "no-store"` 的请求重新读取全部 12 个脚本的 `.meta.js`（第三方脚本读 `/third-party/<id>.meta.js`），在表格里列出每个脚本「本页显示」和「最新发布」的版本：两者不同标「有新版本」，并在对应卡片上加「最新 vX」标记；读取失败标「检查失败」。
-
-网页无法读取浏览器里油猴已安装的版本，也无法替油猴执行更新检查，所以对比的是页面加载时显示的版本。表格下方的「打开下一个安装页（n/12）」每次点击只在新标签打开一个 `.user.js` 安装页，依次打开全部脚本，避免浏览器拦截多个弹窗。
-
-另外，Evolve、NodeSeek、「知乎 / 其他」、「第三方脚本」每个分类下方各有一个「🔄 检查 … 更新」按钮，只检查本类脚本，并带本类自己的结果表和「依次打开安装页」按钮。纯文本索引（`?format=txt` 或不带 HTML Accept）不受影响。
+浏览器访问 `/` 时返回 HTML 汇总页，列出全部脚本的版本、说明、作者和「安装 / 更新」链接。页面只显示打开时从脚本头读到的版本，不提供页面的检查更新按钮，也不读取浏览器里已安装的脚本版本。自动更新由脚本管理器和脚本头里的 `@updateURL`（`.meta.js`）完成。纯文本索引（`?format=txt` 或不带 HTML Accept）不受影响。
 
 ## 本地测试
 
@@ -81,7 +77,7 @@ npx wrangler deploy
 
 `https://evolve-scripts.fengbujue-startpage-worker.workers.dev/`
 
-**注意：`*.workers.dev` 在中国大陆普遍不可达。** 如果主要给国内用户做更新检查，请把 Worker 绑到已接入 Cloudflare 的 `fengbujue.com` 子域（例如尚空闲的 `scripts.fengbujue.com`），在 `wrangler.toml` 里加上：
+**注意：`*.workers.dev` 在中国大陆普遍不可达。** 如果主要给国内用户自动更新，请把 Worker 绑到已接入 Cloudflare 的 `fengbujue.com` 子域（例如尚空闲的 `scripts.fengbujue.com`），在 `wrangler.toml` 里加上：
 
 ```toml
 [[routes]]

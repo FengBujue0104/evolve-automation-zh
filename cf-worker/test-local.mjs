@@ -181,14 +181,15 @@ const allFetch = async (url) => {
   return new Response("missing", { status: 404 });
 };
 
-console.log("\n== unit: HTML index: 一键检查全部更新 ==");
+console.log("\n== unit: HTML index: static list without page-side update checker ==");
 {
   const htmlReq = new Request("https://scripts.fengbujue.com/", { headers: { Accept: "text/html" } });
   const htmlRes = await handleRequest(htmlReq, env, { fetchImpl: allFetch });
   const html = await htmlRes.text();
   assert(htmlRes.status === 200 && (htmlRes.headers.get("Content-Type") || "").startsWith("text/html"), "HTML index 200 text/html");
-  assert(html.includes('id="check-all"') && html.includes('data-check="all"') && html.includes("检查全部更新"), "HTML index has 检查全部更新 button");
-  assert(html.includes('id="checkAllStatus"') && html.includes('class="card-state-slot"'), "HTML index has check status and per-card state slots (reference UI)");
+  for (const gone of ['id="check-all"', 'data-check="all"', "检查全部更新", "检查本类更新", "data-cat-check", "data-cat-status", 'class="update-checker', 'class="check-button', "card-state-slot", "check-explanation"]) {
+    assert(!html.includes(gone), "HTML index has no page-side update checker: " + gone);
+  }
   const cards = [...html.matchAll(/<article id="[^"]*" class="script-card reveal" data-script="" data-cat="([^"]+)" data-name="[^"]*" data-path="([^"]+)" data-meta="([^"]+)" data-version="([^"]*)"/g)];
   assert(cards.length === SCRIPTS.length + NODESEEK_SCRIPTS.length + MISC_SCRIPTS.length + THIRD_PARTY.length, `every card carries data attributes (${cards.length})`);
   for (const [, cat, path, meta, ver] of cards) {
@@ -198,9 +199,9 @@ console.log("\n== unit: HTML index: 一键检查全部更新 ==");
     assert(mres.status === 200 && headerVersion(await mres.text()) === ver, `card ${path} data-version ${ver} matches served .meta.js`);
   }
   const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || "";
-  assert(js.length > 0, "inline check script present");
-  try { new Function(js); assert(true, "inline check script parses"); } catch (e) { assert(false, "inline check script parses: " + e.message); }
-  assert(js.includes("cache: \"no-store\"") && js.includes('searchParams.set("_", Date.now()'), "check fetch bypasses cache");
+  assert(js.length > 0, "inline reveal/scroll script present");
+  try { new Function(js); assert(true, "inline page script parses"); } catch (e) { assert(false, "inline page script parses: " + e.message); }
+  assert(!js.includes("fetch(") && !js.includes("check-button"), "inline script no longer reads .meta.js or handles check buttons");
   const txt = await call("/", { fetchImpl: allFetch });
   assert(!(await txt.text()).includes("check-all"), "plain-text index unchanged (no button markup)");
 }
@@ -299,12 +300,13 @@ console.log("\n== unit: /misc/ prefix (third repo) + third-party headers + categ
     const metaRes = await c(m[4]);
     assert(metaRes.status === 200 && headerVersion(await metaRes.text()) === m[5], "card " + m[2] + " data-version " + m[5] + " matches " + m[4]);
   }
-  assert(html.includes('id="check-all"') && html.includes('data-check="all"'), "global 检查全部更新 kept");
+  assert(!html.includes('id="check-all"') && !html.includes('data-check='), "no global check button on HTML index");
   for (const cat of ["evolve", "nodeseek", "misc", "thirdparty"]) {
-    assert(html.includes('data-cat-check="' + cat + '"') && html.includes('data-check="' + cat + '"'), "category " + cat + " has its own check button");
+    assert(!html.includes('data-cat-check="' + cat + '"'), "category " + cat + " has no check button");
   }
   const js = (html.match(/<script>([\s\S]*?)<\/script>/) || [])[1] || "";
-  try { new Function(js); assert(true, "inline check script parses (with categories)"); } catch (e) { assert(false, "inline check script parses: " + e.message); }
+  try { new Function(js); assert(true, "inline page script parses (with categories)"); } catch (e) { assert(false, "inline page script parses: " + e.message); }
+  assert(!js.includes("fetch("), "inline page script does not call fetch");
 }
 
 if (process.env.LIVE === "1") {

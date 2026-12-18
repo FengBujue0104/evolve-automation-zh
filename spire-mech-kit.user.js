@@ -2,7 +2,7 @@
 // @name         尖塔机甲工具箱
 // @namespace    evolve-spire-mech-kit
 // @version      1.8.2
-// @description  v1.8.1 适配黑暗战神（魔仆/魔鬼/机械巨魔/魔王）并修正战力公式；通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
+// @description  v1.8.2 适配黑暗战神（魔仆/魔鬼/机械巨魔/魔王）并修正战力公式；通关自动换装与补队；自动解体（默认开，地狱化战斗机甲不拆）；可选地狱化泰坦；搜集机铺满、缓冲与地狱化升级；灵魂宝石预留；补给近满时拆搜集机补泰坦；尖塔四件套独立自动建造与供电（1.7.0 起解锁即接管，不必先手动造机甲舱）；补给上限/舱位不够泰坦时自动改造小一号机甲并优先扩补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
 // @match        https://evolve.fengbujue.com/*
@@ -3307,7 +3307,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     }
     injectStyle();
     panel = el('div', { id: 'spire-mech-kit' });
-    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.8.1</div>`;
+    panel.innerHTML = `<div class="smk-title" role="button" aria-expanded="true"><span class="smk-caret">▾</span>尖塔机甲工具箱 v1.8.2</div>`;
     statsEl = el('div', { id: 'smk-stats', class: 'smk-stats' });
     panel.appendChild(statsEl);
 
@@ -3595,7 +3595,7 @@ html.dracula { --smk-card:#282a36; --smk-card2:#303241; --smk-head:#21222c; --sm
     setAuto(CFG.autoScrap);
     setAutoRegear(CFG.autoRegear);
     setAutoSpireFour(CFG.autoSpireFour);
-    log('尖塔机甲工具箱 v1.8.1 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
+    log('尖塔机甲工具箱 v1.8.2 已挂载（自动解体：' + (CFG.autoScrap ? '开' : '关') + '；地狱化搜集：' + zhInfMode(CFG.infernalCollectorMode) + (infernalUnlocked() ? '' : '，未解锁机甲地狱化') + '；四件套：' + (CFG.autoSpireFour ? '开' : '关') + '）');
     window.SpireMechKit = {
       CFG, previewScrap, doScrapIds, setBlueprint, buildOrQueue, bestMech, mechPower, ratingOf,
       refreshStats, isWaygateFight, clearMechQueue, listHellMechQueue, runRegearPipeline, buildOne,

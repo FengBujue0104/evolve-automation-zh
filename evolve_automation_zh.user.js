@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Evolve 自动化（简体中文版）
 // @namespace    evolve-automation-zh
-// @version      3.3.1.152-zh.16
+// @version      3.3.1.152-zh.17
 // @description  Vollch Evolve-Automation 的简体中文版：界面汉化、游戏外观统一、主界面圆点开关、微软雅黑字体。zh.13 起修复仙女座船员上限、科学家/拾荒者分配、知识墙临时换政体与总督；设置可互相导入。
 // @author       Fafnir
 // @author       TMVictor
@@ -2126,8 +2126,7 @@
 
         mutationCost(action) {
             let mult = mutationCostMultipliers[game.global.race.species]?.[action] ?? 1;
-            let multGenus = mutationCostMultipliersGenus[game.races[game.global.race.species].type]?.[action] ?? 1;
-            return this.baseCost * 5 * mult * multGenus;
+            return this.baseCost * 5 * mult;
         }
     }
 
@@ -2252,8 +2251,7 @@
     const logIgnore = ["food", "lumber", "stone", "chrysotile", "slaughter", "s_alter", "slave_market", "horseshoe", "assembly", "cloning_facility", "ambush_patrol", "raid_supplies", "siege_fortress"];
     const galaxyRegions = ["gxy_stargate", "gxy_gateway", "gxy_gorddon", "gxy_alien1", "gxy_alien2", "gxy_chthonian"];
     const settingsSections = ["toggle", "general", "prestige", "evolution", "research", "market", "storage", "production", "war", "hell", "fleet", "job", "building", "project", "government", "logging", "trait", "weighting", "ejector", "planet", "mech", "magic", "trigger"];
-    const mutationCostMultipliers = {sludge: {gain: 10, purge: 10}, ultra_sludge: {gain: 10, purge: 10}, custom: {gain: 10, purge: 10}};
-    const mutationCostMultipliersGenus = {hybrid: {gain: 2, purge: 2}};
+    const mutationCostMultipliers = {sludge: {gain: 10, purge: 10}, ultra_sludge: {gain: 10, purge: 10}, custom: {gain: 10, purge: 10}, hybrid: {gain: 10, purge: 10}};
     const specialRaceTraits = {beast_of_burden: "reindeer", photosynth: "plant"};
     const conflictingTraits = [["dumb", "smart"]];
     const replicableResources = ['Food', 'Lumber', 'Chrysotile', 'Stone', 'Crystal', 'Furs', 'Copper', 'Iron', 'Aluminium', 'Cement', 'Coal', 'Oil', 'Uranium', 'Steel', 'Titanium', 'Alloy', 'Polymer', 'Iridium', 'Helium_3', 'Deuterium', 'Neutronium', 'Adamantite', 'Infernite', 'Elerium', 'Nano_Tube', 'Graphene', 'Stanene', 'Bolognium', 'Unobtainium', 'Vitreloy', 'Orichalcum', 'Water', 'Plywood', 'Brick', 'Wrought_Iron', 'Sheet_Metal', 'Mythril', 'Aerogel', 'Nanoweave', 'Scarletite', 'Quantium'];
@@ -18639,7 +18637,7 @@
             mutableTraitElement.append(buildTableLabel(trait.name, game.loc("trait_" + trait.traitName), trait.isPositive ? "has-text-success" : "has-text-danger"));
 
             mutableTraitElement = mutableTraitElement.next();
-            mutableTraitElement.append(buildTableLabel(`${trait.baseCost * 5}`, `${trait.baseCost * 5 * mutationCostMultipliers['custom']['gain']} for Custom${trait.traitName !== 'ooze' ? " and Sludge" : ""}`));
+            mutableTraitElement.append(buildTableLabel(`${trait.baseCost * 5}`, `${trait.baseCost * 5 * mutationCostMultipliers['custom']['gain']} for Custom and Hybrid${trait.traitName !== 'ooze' ? " and Sludge" : ""}`));
 
             mutableTraitElement = mutableTraitElement.next();
             if (trait.isGainable()) { // TODO check if beast_of_burden can be gained by other races during winter event.
@@ -20919,8 +20917,8 @@
             [/^Overlord achievement is missing (.+)$/, m => `「主宰」成就还缺：${m[1]}`],
             [/^No more (.+) needed$/, m => `不再需要${tt(m[1])}`],
             [/^Conflicts with ([\s\S]+) for ([\s\S]+) \((\w+)\)$/, m => `与 ${m[1]} 争夺 ${m[2]}（${tt(m[3])}）`],
-            [/^(\d+) for Custom and Sludge$/, m => `自定义种族和淤泥人：${m[1]}`],
-            [/^(\d+) for Custom$/, m => `自定义种族：${m[1]}`],
+            [/^(\d+) for Custom and Hybrid and Sludge$/, m => `自定义/混血槽/淤泥人：${m[1]}`],
+            [/^(\d+) for Custom and Hybrid$/, m => `自定义/混血槽：${m[1]}`],
             [/^If logging is enabled then logs (.+) actions$/, m => `启用日志时记录「${tt(m[1])}」类操作`],
             [/^Script Notice: (.+)$/, m => `脚本提示：${tt(m[1])}`],
             [/^(.+) #(\d+)$/, m => { const o = objName(m[1]); return o ? `${o} #${m[2]}` : null; }],

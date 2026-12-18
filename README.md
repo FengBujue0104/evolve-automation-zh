@@ -26,7 +26,7 @@
 
 | 脚本 | 版本 | 安装 | 更新检查 | GitHub raw 备份 |
 | --- | --- | --- | --- | --- |
-| Evolve 自动化（简体中文版） | `3.3.1.152-zh.15` | [安装](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
+| Evolve 自动化（简体中文版） | `3.3.1.152-zh.16` | [安装](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
 | 尖塔机甲工具箱 | `1.8.2` | [安装](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
 | 尖塔灵魂石工具箱 | `1.2.5` | [安装](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
 | 禁食工具箱 | `1.0.2` | [安装](https://scripts.fengbujue.com/fasting-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/fasting-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/fasting-kit.user.js) |
@@ -80,6 +80,9 @@
 
 ### 更新日志
 
+**zh.16（2026-12-18）**
+- 修复仆从在拾荒者岗位隐藏但 force_scavenger 时不会被自动分配为拾荒者的问题。此时拾荒者只分配仆从，不分配普通工人；岗位开关、断点和优先级照常生效。
+
 **zh.15（2026-12-17）**
 - 修复展开触发器等设置页时因汉化重复写入导致的卡死：词典里有映射到自身的词条（如 "A.R.P.A."），汉化会把相同的文字再写回一次，写回又触发翻译观察器，形成死循环。现在译文和原文相同时不再写回。
 
@@ -132,7 +135,7 @@ Installs and automatic updates go through [scripts.fengbujue.com](https://script
 
 | Script | Version | Install | Update check | GitHub raw mirror |
 | --- | --- | --- | --- | --- |
-| Evolve Automation (Simplified Chinese) | `3.3.1.152-zh.15` | [install](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
+| Evolve Automation (Simplified Chinese) | `3.3.1.152-zh.16` | [install](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
 | Spire Mech Toolbox (尖塔机甲工具箱) | `1.8.2` | [install](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
 | Spire Soul Gem Toolbox (尖塔灵魂石工具箱) | `1.2.5` | [install](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
 | Fasting Toolbox (禁食工具箱) | `1.0.2` | [install](https://scripts.fengbujue.com/fasting-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/fasting-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/fasting-kit.user.js) |
@@ -185,6 +188,9 @@ These were exported on 2026-11-16 with the main script, the mech toolbox and the
 - Since zh.10, the Eternal Pillar details (bonuses, races with and without a pillar, tower segments) open in a panel that stays open: click the small "详" button at the top left of the pillar button. The panel scrolls and doesn't disappear when the mouse moves away; close it with ✕, by clicking outside it, or with Esc. The pillar button itself is still the game's own "embed pillar" button, and the script doesn't intercept it.
 
 ### Changelog
+
+**zh.16 (2026-12-18)**
+- Fixed servants not being automatically assigned to the scavenger job when the scavenger job is hidden but force_scavenger is active. In that case only servants are assigned to scavenging, never ordinary workers; the job toggle, breakpoints and priority still apply.
 
 **zh.15 (2026-12-17)**
 - Fixed the settings page freezing when expanding triggers and other large sections. Some dictionary entries map to themselves (such as "A.R.P.A."), and the translation wrote the same text back, which retriggered the translation observer and looped forever. Text is now only written back when the translation differs from the original.

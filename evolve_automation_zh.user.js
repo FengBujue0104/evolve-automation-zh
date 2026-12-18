@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Evolve 自动化（简体中文版）
 // @namespace    evolve-automation-zh
-// @version      3.3.1.152-zh.15
+// @version      3.3.1.152-zh.16
 // @description  Vollch Evolve-Automation 的简体中文版：界面汉化、游戏外观统一、主界面圆点开关、微软雅黑字体。zh.13 起修复仙女座船员上限、科学家/拾荒者分配、知识墙临时换政体与总督；设置可互相导入。
 // @author       Fafnir
 // @author       TMVictor
@@ -110,11 +110,17 @@
         }
 
         isManaged() {
-            if (!this.isUnlocked()) {
+            // [zh.16] 仆从专用岗位（普通岗位隐藏、但仆从可担任）也纳入管理
+            if (!this.isUnlocked() && !this.isServantOnly()) {
                 return false;
             }
 
             return this.autoJobEnabled;
+        }
+
+        // [zh.16] 默认没有这种岗位；目前只有拾荒者（见 BasicJob）
+        isServantOnly() {
+            return false;
         }
 
         get workers() {
@@ -193,6 +199,15 @@
 
         get servants() {
             return game.global.race.servants?.jobs[this._originalId] ?? 0;
+        }
+
+        // [zh.16] 游戏 jobs.js：仆从的拾荒者在 civic.scavenger.display 为 false 时，只要
+        // race.servants.force_scavenger 为 true 仍可分配；普通工人的拾荒者此时隐藏，且游戏每轮会清零。
+        // 因此这种情况下拾荒者只分配仆从，不分配普通工人。
+        isServantOnly() {
+            return this._originalId === "scavenger"
+                && !this.definition?.display
+                && !!game.global.race.servants?.force_scavenger;
         }
 
         get max() {
@@ -10278,7 +10293,7 @@
                     }
                 }
 
-                if (j === defaultIndex && minDefault > 0) {
+                if (j === defaultIndex && minDefault > 0 && !job.isServantOnly()) {
                     requiredWorkers[j] += Math.min(availableWorkers, minDefault);
                     availableWorkers -= requiredWorkers[j];
                     jobsToAssign -= requiredWorkers[j];
@@ -10289,7 +10304,7 @@
                     availableServants -= servantsToAssign;
                     jobsToAssign -= servantsToAssign * servantMod;
                 }
-                if (jobsToAssign > 0) {
+                if (jobsToAssign > 0 && !job.isServantOnly()) { // [zh.16]
                     let workersToAssign = Math.min(jobsToAssign, availableWorkers);
                     requiredWorkers[j] += workersToAssign;
                     availableWorkers -= workersToAssign;
@@ -10367,7 +10382,8 @@
                     let jobDetails = remainingJobs.sort(splitSorter)[0];
                     let total = requiredWorkers[jobDetails.index] + (requiredServants[jobDetails.index] * servantMod);
                     let bp = jobDetails.job.getBreakpoint(b) > 0 ? jobDetails.job.breakpointEmployees(b) : 0;
-                    if ((b === 2 || total < bp) && !(total >= jobMax[jobDetails.index])) {
+                    if ((b === 2 || total < bp) && !(total >= jobMax[jobDetails.index])
+                        && !(jobDetails.job.isServantOnly() && availableServants <= 0)) { // [zh.16] 仆从专用岗位不放普通工人
                         if (availableServants > 0) {
                             requiredServants[jobDetails.index]++;
                             availableServants--;
@@ -10394,6 +10410,9 @@
                     if (jobMax[s.index] !== undefined && n >= jobMax[s.index]) {
                         continue;
                     }
+                    if (availableServants <= 0 && s.job.isServantOnly()) { // [zh.16]
+                        continue;
+                    }
                     let v = model(s, n);
                     if (v > bestValue) {
                         best = s;
@@ -10418,8 +10437,10 @@
         while ((availableWorkers > 0 || availableServants > 0) && fallback.length > 0) {
             let idx = fallback.pop();
             if (idx !== -1) {
-                requiredWorkers[idx] += availableWorkers;
-                availableWorkers = 0;
+                if (!jobList[idx].isServantOnly()) { // [zh.16] 仆从专用岗位只接收仆从
+                    requiredWorkers[idx] += availableWorkers;
+                    availableWorkers = 0;
+                }
                 requiredServants[idx] += availableServants;
                 availableServants = 0;
             }

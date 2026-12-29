@@ -26,9 +26,9 @@
 
 | 脚本 | 版本 | 安装 | 更新检查 | GitHub raw 备份 |
 | --- | --- | --- | --- | --- |
-| Evolve 自动化（简体中文版） | `3.3.1.152-zh.17` | [安装](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
-| 尖塔机甲工具箱 | `1.8.2` | [安装](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
-| 尖塔灵魂石工具箱 | `1.2.5` | [安装](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
+| Evolve 自动化（简体中文版） | `3.3.1.152-zh.18` | [安装](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
+| 尖塔机甲工具箱 | `1.8.3` | [安装](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
+| 尖塔灵魂石工具箱 | `1.2.6` | [安装](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
 | 禁食工具箱 | `1.0.2` | [安装](https://scripts.fengbujue.com/fasting-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/fasting-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/fasting-kit.user.js) |
 
 ### 安装
@@ -41,16 +41,21 @@
 
 ### 配套工具箱
 
-- **尖塔机甲工具箱（1.8.2）**：负责通关后自动换装与补队、搜集机铺满与地狱化升级，以及尖塔四件套（空气净化器、登陆点、登陆营地、机甲舱）的独立建造和供电。四件套由本工具箱独立管理，不受主脚本建筑上限和电力控制影响；1.7.0 起尖塔解锁后即接管四件套建造，不必先有机甲实验室或机甲舱。自动解体默认开启，只拆效率低于阈值的普通战斗机甲，地狱化战斗机甲和搜集机不会被它拆；手动关掉后会记住。另有默认关闭的「地狱化泰坦」选项。1.8.0 起适配黑暗战神。
-- **尖塔灵魂石工具箱（1.2.5）**：爬塔时用来拉高灵魂宝石产量的辅助脚本，默认关闭，开始爬塔后可自动启用。开启后会尽量把引诱装置开满、把士兵送进地狱增加巡逻，并接管主脚本对地狱驻军/巡逻、舰队船员，以及灵魂宝石三件套和双排桨军舰供能的控制，避免主脚本抢开关；关闭后还原。1.2.5 起只在真正爬塔时接管，其他时候交还主脚本。适时建造默认关闭以节省灵魂宝石；关闭全部掠食者无人机默认开启（只停电、不拆除）。补给仍由主脚本的运输船和自动补给管理。
+- **尖塔机甲工具箱（1.8.3）**：负责通关后自动换装与补队、搜集机铺满与地狱化升级，以及尖塔四件套（空气净化器、登陆点、登陆营地、机甲舱）的独立建造和供电。四件套由本工具箱独立管理，不受主脚本建筑上限和电力控制影响；1.7.0 起尖塔解锁后即接管四件套建造，不必先有机甲实验室或机甲舱。自动解体默认开启，只拆效率低于阈值的普通战斗机甲，地狱化战斗机甲和搜集机不会被它拆；手动关掉后会记住。另有默认关闭的「地狱化泰坦」选项。1.8.0 起适配黑暗战神。
+- **尖塔灵魂石工具箱（1.2.6）**：爬塔时用来拉高灵魂宝石产量的辅助脚本，默认关闭，开始爬塔后可自动启用。开启后会尽量把引诱装置开满、把士兵送进地狱增加巡逻，并接管主脚本对地狱驻军/巡逻、舰队船员，以及灵魂宝石三件套和双排桨军舰供能的控制，避免主脚本抢开关；关闭后还原。1.2.5 起只在真正爬塔时接管，其他时候交还主脚本。适时建造默认关闭以节省灵魂宝石；关闭全部掠食者无人机默认开启（只停电、不拆除）。补给仍由主脚本的运输船和自动补给管理。
 - **禁食工具箱（1.0.2）**：禁食剧情专用的辅助脚本，设置存在自己的本地存储里，不会改主脚本配置。侦测到禁食时会自动启用；手动关掉后，同一局里不会再自动开。默认按人口上限和 1200 人口预留冥想者（余量 3）以保住不死（长生秘辛），并管理血湖炉灶和浸魂器。生命灌注器和煮完自动重置默认关闭。面板挂在职业列表上方。
 
 两个尖塔工具箱都会在需要时临时接管主脚本的部分供电或控制开关，接管期间这些开关的状态可能和你的配置不同，交还后会还原。
 
 ### 推荐设置
 
-- 文件：[`settings/recommended-settings.txt`](settings/recommended-settings.txt)（2026-12-16 版）
+- 文件：[`settings/recommended-settings.txt`](settings/recommended-settings.txt)（2026-12-29 版）
 - Raw 链接：<https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/settings/recommended-settings.txt>
+
+**路线专用配置（zh.18 及以上）**：
+- [五星立柱（102条触发器）](settings/pillar-five-settings.txt)：四挑战、动态第二宝库预约、可出征舰队限额；包含普通/终极软泥的条件化科研与资源保留。快速核爆与自动名单默认关，自动进化/自动重置默认关。
+- [神化（112条触发器）](settings/apotheosis-settings.txt)：伊甸园及乐土阶段资源保留、枯萎原野/机甲站和伏击→突袭→围攻分阶段条件。适合神化路线，实测炽天使邪恶宇宙；需要在机甲工具箱关闭「搜集机铺满」以优先攻略，灵魂石工具箱保留「乐土自动预留本土兵力」。自动进化/自动重置默认关。初始参数并非各个宇宙和种族的普遍最优解。
+- 专用配置导入会整个替换设置；先备份，确认目标后启用自动进化/自动转生。日常使用通用推荐；其原51条触发器不变，启用可执行方案动态舰队限额。主脚本版本升级本身不会覆盖已有设置。
 
 **导入方法**：打开上面的文件，复制全部内容。在游戏里打开脚本设置，把内容粘贴到导入导出文本框，点击「导入脚本设置」（Import Script Settings）。导入会替换当前的脚本设置，建议先用「导出脚本设置」备份一份。
 
@@ -79,6 +84,15 @@
 - 永恒立柱的详情（加成、已立柱/未立柱名单、巨塔段数）从 zh.10 起是常驻面板：点立柱按钮左上角的「详」小按钮打开，可以滚动，鼠标移开不会消失；点 ✕、面板外空白处或按 Esc 关闭。立柱按钮本身仍是游戏的「嵌入立柱」，脚本不拦截它。
 
 ### 更新日志
+
+**zh.18 / 机甲 1.8.3 / 灵魂石 1.2.6（2026-12-29）**
+- 主脚本：新增可选舰队动态上限。复用实际可出征组合、在线舰船及各有用星系防御规划，满足时暂停自动造舰和非必要造舰触发器；战力或防御不足时恢复。保留手动建造、必要链式触发器及原船员上限。
+- 主脚本：新增 `PillarVaultReady` 条件，依据实际折扣成本、容量和产量预约第二宝库；容量不足时请求扩容。折扣炮弹虫同刻自然 A/B 中完成宝库与法典提前约324游戏日，省一次山铜仓储扩配；标准成本对照持平。此项需使用新版触发器。
+- 主脚本：修复稀疏触发器 ID 新增冲突，新增执行顺序/卡点诊断和可选实际表格顺序链式判断；既有顺序不自动重排。
+- 主脚本：独立可选五星立柱模式；真实五星后才允许目标重置。自动63族名单（实验）及五星后快速核爆默认关闭，后者会跳过本轮飞升奖励并排除额外挑战。特殊种族仍须手动选择相应路线。
+- 机甲工具箱：目标营地/机甲舱因补给仓容买不起时，先尝试可扩仓的登陆点，再回退到净化器。搜集机铺满默认状态保持原样。
+- 灵魂石工具箱：乐土堡垒战斗/勘探（elysium 3/4）自动临时预留至少220名本土士兵，高人口按人数比例换算；完成后恢复手动预留值，可关闭。仅在工具箱实际启用时生效。
+- 通用推荐配置、102条五星立柱配置、112条神化配置分别提供。专用配置导入后默认暂停自动进化/自动重置；按实际种族、宇宙及目标确认后再打开。
 
 **zh.17（2026-12-18）**
 - 突变费用按种族 id 估算：仅 `custom`、`hybrid`（自定义混血槽）、`sludge`、`ultra_sludge` 乘 10。地衣等混血属不再误乘 2；混血槽不再只乘 2（实际为 10）。
@@ -139,9 +153,9 @@ Installs and automatic updates go through [scripts.fengbujue.com](https://script
 
 | Script | Version | Install | Update check | GitHub raw mirror |
 | --- | --- | --- | --- | --- |
-| Evolve Automation (Simplified Chinese) | `3.3.1.152-zh.17` | [install](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
-| Spire Mech Toolbox (尖塔机甲工具箱) | `1.8.2` | [install](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
-| Spire Soul Gem Toolbox (尖塔灵魂石工具箱) | `1.2.5` | [install](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
+| Evolve Automation (Simplified Chinese) | `3.3.1.152-zh.18` | [install](https://scripts.fengbujue.com/evolve_automation_zh.user.js) | [.meta.js](https://scripts.fengbujue.com/evolve_automation_zh.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/evolve_automation_zh.user.js) |
+| Spire Mech Toolbox (尖塔机甲工具箱) | `1.8.3` | [install](https://scripts.fengbujue.com/spire-mech-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/spire-mech-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/spire-mech-kit.user.js) |
+| Spire Soul Gem Toolbox (尖塔灵魂石工具箱) | `1.2.6` | [install](https://scripts.fengbujue.com/soul-gem-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/soul-gem-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/soul-gem-kit.user.js) |
 | Fasting Toolbox (禁食工具箱) | `1.0.2` | [install](https://scripts.fengbujue.com/fasting-kit.user.js) | [.meta.js](https://scripts.fengbujue.com/fasting-kit.meta.js) | [raw](https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/fasting-kit.user.js) |
 
 ### Installation
@@ -154,13 +168,17 @@ Installs and automatic updates go through [scripts.fengbujue.com](https://script
 
 ### Companion toolboxes
 
-- **Spire Mech Toolbox (1.8.2)** handles automatic refits and replacements after clearing the spire, filling up collector mechs and upgrading them to infernal, and independently builds and powers the four spire buildings (air purifier, landing site, landing bay, mech bay). It manages those four itself, ignoring the main script's building limits and power control; since 1.7.0 it takes over building them as soon as the spire unlocks, without needing a mech lab or mech bay first. Auto-scrapping is on by default and only scraps ordinary combat mechs below an efficiency threshold; infernal combat mechs and collectors are never scrapped by it, and turning it off manually is remembered. There is also an "infernal titan" option, off by default. Warlord support was added in 1.8.0.
-- **Spire Soul Gem Toolbox (1.2.5)** raises soul gem income while climbing the spire. It is off by default and can enable itself once a climb starts. While on, it keeps attractors running as much as possible and sends soldiers into Hell to add patrols. It also takes over the main script's control of the Hell garrison and patrols, fleet crews, and power for the three soul gem buildings and biremes, so the main script doesn't fight it; everything is restored when it is turned off. Since 1.2.5 it only takes over during an actual climb and hands control back otherwise. Timely building is off by default to save soul gems; turning off all predator drones is on by default (it only cuts their power, it doesn't demolish them). Supply is still handled by the main script's freighters and auto supply.
+- **Spire Mech Toolbox (1.8.3)** handles automatic refits and replacements after clearing the spire, filling up collector mechs and upgrading them to infernal, and independently builds and powers the four spire buildings (air purifier, landing site, landing bay, mech bay). It manages those four itself, ignoring the main script's building limits and power control; since 1.7.0 it takes over building them as soon as the spire unlocks, without needing a mech lab or mech bay first. Auto-scrapping is on by default and only scraps ordinary combat mechs below an efficiency threshold; infernal combat mechs and collectors are never scrapped by it, and turning it off manually is remembered. There is also an "infernal titan" option, off by default. Warlord support was added in 1.8.0.
+- **Spire Soul Gem Toolbox (1.2.6)** raises soul gem income while climbing the spire. It is off by default and can enable itself once a climb starts. While on, it keeps attractors running as much as possible and sends soldiers into Hell to add patrols. It also takes over the main script's control of the Hell garrison and patrols, fleet crews, and power for the three soul gem buildings and biremes, so the main script doesn't fight it; everything is restored when it is turned off. Since 1.2.5 it only takes over during an actual climb and hands control back otherwise. Timely building is off by default to save soul gems; turning off all predator drones is on by default (it only cuts their power, it doesn't demolish them). Supply is still handled by the main script's freighters and auto supply.
 - **Fasting Toolbox (1.0.2)** is for the Fasting scenario. It keeps its settings in its own local storage and doesn't change the main script's settings. It enables itself when it detects a Fasting run; if you turn it off manually, it won't turn itself back on in the same run. By default it reserves meditators based on the population cap and 1,200 population (with a margin of 3) to keep immortality, and it manages the blood lake stove and soul infuser. Life infusion and automatic reset after cooking are off by default. Its panel sits above the job list.
 
 Both spire toolboxes temporarily take over some of the main script's power or control switches when they need to. While that lasts, those switches may not match your settings; they are restored when the toolbox hands control back.
 
 ### Recommended settings
+
+
+**Route-specific profiles (zh.18+):** [Five-star pillar (102 triggers)](settings/pillar-five-settings.txt) and [Apotheosis (112 triggers)](settings/apotheosis-settings.txt). Import replaces settings, so back up first, verify the intended target/race/universe, then enable auto evolution and auto prestige when ready. The Apotheosis preset was exercised on Seraph in Evil; disable collector fill during progression and keep the soul gem toolbox Elysium reserve option enabled. The general profile preserves the 51 original triggers and enables the optional executable fleet cap. Updating the script itself preserves existing preferences.
+
 
 - File: [`settings/recommended-settings.txt`](settings/recommended-settings.txt) (version dated 2026-12-16)
 - Raw link: <https://raw.githubusercontent.com/FengBujue0104/evolve-automation-zh/main/settings/recommended-settings.txt>
@@ -192,6 +210,15 @@ These were exported on 2026-11-16 with the main script, the mech toolbox and the
 - Since zh.10, the Eternal Pillar details (bonuses, races with and without a pillar, tower segments) open in a panel that stays open: click the small "详" button at the top left of the pillar button. The panel scrolls and doesn't disappear when the mouse moves away; close it with ✕, by clicking outside it, or with Esc. The pillar button itself is still the game's own "embed pillar" button, and the script doesn't intercept it.
 
 ### Changelog
+
+**zh.18 / Mech 1.8.3 / Soul gem 1.2.6 (2026-12-29)**
+- Optional fleet cap based on the executable assault/coverage plan; manual queues and required chained triggers remain untouched.
+- Dynamic second-vault reservation uses actual discounted cost, storage capacity and production. Discounted Bombardier A/B completed vault 2 and Codex about 324 game days earlier at equal game ticks, saving one Orichalcum crate expansion; standard-cost comparison was tied.
+- Unique trigger IDs, actual-order diagnostics and optional strict chain predecessor; no automatic reordering.
+- Optional strict five-star pillar mode; roster selection (experimental) and fast MAD after a five-star pillar are off by default. MAD skips the current ascension reward and excludes extra challenges; special races require manual route selection.
+- Mech toolbox tries a capacity-expanding landing port when the priority build is blocked; collector preference unchanged.
+- Soul gem toolbox temporarily reserves at least 220 home troops (scaled for high population) only during Elysium fortress/scouting stages; automatically reverts to the manual reserve later. Optional switch.
+- Separate general, 102-trigger pillar and 112-trigger Apotheosis profiles. Route-specific profiles have auto evolution and auto prestige disabled until the player verifies the target.
 
 **zh.17 (2026-12-18)**
 - Mutation cost is estimated from the species id: only `custom`, `hybrid` (custom hybrid slot), `sludge`, and `ultra_sludge` are multiplied by 10. Hybrid-genus races such as lichen are no longer multiplied by 2; the hybrid slot is no longer multiplied by 2 (the game uses 10).

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         尖塔灵魂石工具箱
 // @namespace    evolve-soul-gem-kit
-// @version      1.2.5
+// @version      1.2.6
 // @description  爬塔时临时开启：引诱装置开满、军人船员尽量压到 0，士兵移入地狱多派巡逻，以尽量提高灵魂宝石掉率；可适时建造灵魂宝石三件套（默认关），并可关闭已有掠食者无人机以免抢巡逻掉宝。优先于主脚本的地狱/舰队船员控制，关闭后还原。不干扰绯绯色金转补给。
 // @author       VPS探针开发
 // @match        https://g8hh.github.io/evolve/
@@ -91,6 +91,12 @@
     return sum;
   }
 
+  function effectiveHomeReserve(baseReserve, autoElysiumReserve, elysium, scaled220) {
+    const base = Math.max(0, Math.floor(Number(baseReserve) || 0));
+    const target = Math.max(0, Math.ceil(Number(scaled220) || 220));
+    return autoElysiumReserve && (elysium === 3 || elysium === 4) ? Math.max(base, target) : base;
+  }
+
   function planPatrol(state, cfg) {
     cfg = cfg || {};
     state = state || {};
@@ -170,6 +176,7 @@
         garrison, patrols: 0, patrol_size: Math.max(1, minSize),
         forge, guards, defense: Math.max(0, garrison - fixedReserve),
         available: 0, expectedChances: 0, targetPack, minSize,
+        maxHell, reservedCrew, homeReserve,
         reason: reason.concat(['没有可派出的巡逻兵力'])
       };
     }
@@ -659,6 +666,7 @@
     neededDefenseRating,
     expectedPatrolChances,
     planPatrol,
+    effectiveHomeReserve,
     applyOrder,
     isClimbingSpire,
     shouldAutoEnable,
@@ -696,6 +704,7 @@
     compressCrew: true,
     reserveCrew: -1,
     homeReserve: 0,
+    autoElysiumReserve: true,
     threatTarget: 1200,
     minPatrolSize: 0,
     autoAttractor: true,
@@ -728,6 +737,7 @@
     cfg.reserveCrew = Math.floor(Number(cfg.reserveCrew));
     if (!Number.isFinite(cfg.reserveCrew)) cfg.reserveCrew = -1;
     cfg.homeReserve = Math.max(0, Math.floor(Number(cfg.homeReserve) || 0));
+    cfg.autoElysiumReserve = !!cfg.autoElysiumReserve;
     cfg.threatTarget = Math.max(100, Math.floor(Number(cfg.threatTarget) || 1200));
     cfg.minPatrolSize = Math.max(0, Math.floor(Number(cfg.minPatrolSize) || 0));
     cfg.autoStartClimb = !!cfg.autoStartClimb;
@@ -2203,7 +2213,7 @@
     st.reservedCrew = reservedCrew;
     const plan = Plan.planPatrol(st, {
       threatTarget: CFG.threatTarget,
-      homeReserve: CFG.homeReserve,
+      homeReserve: Plan.effectiveHomeReserve(CFG.homeReserve, CFG.autoElysiumReserve, real.tech?.elysium, jobScale(220)),
       minPatrolSize: CFG.minPatrolSize
     });
     let applied = null;
@@ -2267,6 +2277,7 @@
     const bits = [];
     bits.push('驻军 ' + formatInt(p.garrison) + '　巡逻 ' + formatInt(p.patrols) + '×' + formatInt(p.patrol_size));
     bits.push('熔炉预留 ' + formatInt(p.forge));
+    if (p.homeReserve > CFG.homeReserve) bits.push('乐土本土兵力预留 ' + formatInt(p.homeReserve));
     if (t.crewPlan && t.crewPlan.reduced && t.crewPlan.reduced.length) {
       bits.push('已关军舰 ' + t.crewPlan.reduced.length + ' 艘，保留船员（管线最低） ' + formatInt(t.reservedCrew));
     } else {
@@ -2550,6 +2561,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
     'sgk-compress': '尽量把军人船员压到 0：关掉所有可关的军舰，士兵填进地狱增加巡逻。运输船/双排桨和绯绯色金转补给所需的最少军人船员会保留，不打断转换，也不让相关材料净产变负。与补给管线无关的星系，海盗覆盖可以低于 100%。真路飞船暂不改动。',
     'sgk-reserve': '至少保留的军人船员；-1 为自动（只保留补给管线/双排桨所需的最少军人船员，目标尽量为 0）',
     'sgk-home': '留在家园、不派入地狱的士兵',
+    'sgk-elysium-reserve': '乐土堡垒战斗与勘探期间，自动临时预留至少220名本土士兵（高人口按游戏人数比例换算）；完成后恢复家园预留原值。可关闭。',
     'sgk-threat': '仅供巡逻编制参考（威胁高时用较大编制打更大的魔潮）。不会用来关停引诱装置。',
     'sgk-minsize': '巡逻编制下限；0 为自动',
     'sgk-attractor': '引诱装置开满（开启数=建成数）。不因威胁偏高或左上角余电偏少而关停；余电不足时会从复制器腾电。仅当连复制器电力也不够、可能影响绯绯色金转补给时才少开。',
@@ -2667,6 +2679,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
     CFG.autoAttractor = chk('sgk-attractor', CFG.autoAttractor);
     CFG.reserveCrew = num('sgk-reserve', CFG.reserveCrew);
     CFG.homeReserve = Math.max(0, num('sgk-home', CFG.homeReserve));
+    CFG.autoElysiumReserve = chk('sgk-elysium-reserve', CFG.autoElysiumReserve);
     CFG.threatTarget = Math.max(100, num('sgk-threat', CFG.threatTarget));
     CFG.minPatrolSize = Math.max(0, num('sgk-minsize', CFG.minPatrolSize));
     CFG.autoTrio = chk('sgk-trio', CFG.autoTrio);
@@ -2688,7 +2701,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
     }
     injectStyle();
     panel = el('div', { id: 'soul-gem-kit' });
-    panel.innerHTML = '<div class="sgk-title" role="button" aria-expanded="true"><span class="sgk-caret">▾</span>尖塔灵魂石工具箱 v1.2.5 <span class="sgk-sub">爬塔时临时开启</span></div>';
+    panel.innerHTML = '<div class="sgk-title" role="button" aria-expanded="true"><span class="sgk-caret">▾</span>尖塔灵魂石工具箱 v1.2.6 <span class="sgk-sub">爬塔时临时开启</span></div>';
     statsEl = el('div', { id: 'sgk-stats', class: 'sgk-stats' });
     panel.appendChild(statsEl);
 
@@ -2703,6 +2716,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
     row.appendChild(el('input', { id: 'sgk-reserve', type: 'number', step: '1', value: String(CFG.reserveCrew), title: SGK_TIPS['sgk-reserve'] }));
     row.appendChild(document.createTextNode('家园预留'));
     row.appendChild(el('input', { id: 'sgk-home', type: 'number', min: '0', step: '1', value: String(CFG.homeReserve), title: SGK_TIPS['sgk-home'] }));
+    row.appendChild(el('label', { title: SGK_TIPS['sgk-elysium-reserve'] }, '<input type="checkbox" id="sgk-elysium-reserve"' + (CFG.autoElysiumReserve ? ' checked' : '') + '> 乐土自动预留本土兵力'));
     row.appendChild(document.createTextNode('巡逻参考威胁'));
     row.appendChild(el('input', { id: 'sgk-threat', type: 'number', min: '100', step: '50', value: String(CFG.threatTarget), title: SGK_TIPS['sgk-threat'] }));
     row.appendChild(document.createTextNode('最小编制'));
@@ -2752,7 +2766,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
     installCollapse();
 
     sgkNode('sgk-enabled').onchange = (e) => { setEnabled(e.target.checked, 'manual'); };
-    ['sgk-autostart', 'sgk-compress', 'sgk-attractor', 'sgk-reserve', 'sgk-home', 'sgk-threat', 'sgk-minsize', 'sgk-trio', 'sgk-gem-reserve', 'sgk-shutdown-drones'].forEach((id) => {
+    ['sgk-autostart', 'sgk-compress', 'sgk-attractor', 'sgk-reserve', 'sgk-home', 'sgk-elysium-reserve', 'sgk-threat', 'sgk-minsize', 'sgk-trio', 'sgk-gem-reserve', 'sgk-shutdown-drones'].forEach((id) => {
       const n = sgkNode(id);
       if (!n) return;
       n.onchange = () => {
@@ -2785,7 +2799,7 @@ html.dracula { --sgk-card:#282a36; --sgk-card2:#303241; --sgk-head:#21222c; --sg
         if (localStorage.getItem(VOLLCH_BACKUP_KEY)) suppressVollchHell(false);
         if (localStorage.getItem(DRONE_BACKUP_KEY)) applyWarDronePower(false);
       } catch (e) {}
-      log('尖塔灵魂石工具箱 v1.2.5 已挂载（默认关闭，开始爬塔后可自动启用）');
+      log('尖塔灵魂石工具箱 v1.2.6 已挂载（默认关闭，开始爬塔后可自动启用）');
       climbWatch();
     }
 

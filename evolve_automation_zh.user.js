@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Evolve 自动化（简体中文版）
 // @namespace    evolve-automation-zh
-// @version      3.3.1.152-zh.17
+// @version      3.3.1.152-zh.18
 // @description  Vollch Evolve-Automation 的简体中文版：界面汉化、游戏外观统一、主界面圆点开关、微软雅黑字体。zh.13 起修复仙女座船员上限、科学家/拾荒者分配、知识墙临时换政体与总督；设置可互相导入。
 // @author       Fafnir
 // @author       TMVictor
@@ -1977,7 +1977,8 @@
 
         areRequirementsMet() {
             if (this.requirementType === "chain") {
-                return this.priority < 1 || TriggerManager.priorityList[this.priority - 1]?.complete;
+                const position = settings.triggerStrictOrder ? TriggerManager.priorityList.indexOf(this) : this.priority;
+                return position < 1 || TriggerManager.priorityList[position - 1]?.complete;
             } else if (checkTypes[this.requirementType]) {
                 try {
                     if (retBools.includes(this.requirementType)) {
@@ -3008,6 +3009,11 @@
           () => true,
           (building) => building.count >= building.autoMax,
           () => "Maximum amount reached",
+          () => 0
+      ],[
+          () => settings.fleetDynamicCap,
+          (building) => fleetCapBlocks(building),
+          () => "舰队已存在可出征方案或计划完整防御：暂停自动造舰",
           () => 0
       ],[
           () => settings.fleetCrewLimit,
@@ -6228,13 +6234,28 @@
         priorityList: [],
         targetTriggers: [],
 
+        diagnosticRows: [],
         resetTargetTriggers() {
             this.targetTriggers = [];
-            for (let trigger of this.priorityList) {
+            this.diagnosticRows = [];
+            for (let i = 0; i < this.priorityList.length; i++) {
+                const trigger = this.priorityList[i];
                 trigger.updateComplete();
-                if (!trigger.complete && trigger.areRequirementsMet() && trigger.isActionPossible() && !this.actionConflicts(trigger)) {
-                    this.targetTriggers.push(trigger);
+                let reason = "已完成", conflict = null;
+                if (!trigger.complete) {
+                    if (!trigger.areRequirementsMet()) reason = "条件未满足";
+                    else if (trigger.actionType === "build" && fleetCapBlocks(buildingIds[trigger.actionId]) &&
+                        !this.priorityList.some((t,j)=>t.requirementType==="chain" && (settings.triggerStrictOrder?j:t.priority)-1===i)) reason = "动态舰队上限";
+                    else if (!trigger.isActionPossible()) reason = "未解锁或成本超过容量";
+                    else if ((conflict = this.actionConflicts(trigger))) reason = "与更早的触发器争用资源";
+                    else {
+                        reason = "执行/预留";
+                        this.targetTriggers.push(trigger);
+                    }
                 }
+                const prev = trigger.requirementType==="chain" ? this.priorityList[(settings.triggerStrictOrder?i:trigger.priority)-1]?.seq : undefined;
+                this.diagnosticRows.push({index:i+1,seq:trigger.seq,priority:trigger.priority,
+                    actionId:trigger.actionId,chainPredecessor:prev,reason});
             }
         },
 
@@ -6247,7 +6268,8 @@
         },
 
         AddTrigger(requirementType, requirementId, requirementCount, actionType, actionId, actionCount) {
-            let trigger = new Trigger(this.priorityList.length, this.priorityList.length, requirementType, requirementId, requirementCount, actionType, actionId, actionCount);
+            const seq = Math.max(-1,...this.priorityList.map(t=>t.seq)) + 1;
+            let trigger = new Trigger(seq, this.priorityList.length, requirementType, requirementId, requirementCount, actionType, actionId, actionCount);
             this.priorityList.push(trigger);
             return trigger;
         },
@@ -7540,6 +7562,7 @@
             hidePromoBar: false,
             scriptSettingsExportFilename: "evolve-script-settings.json",
             performanceHackAvoidDrawTech: false,
+            triggerStrictOrder: false,
         }
 
         applySettings(def, reset);
@@ -7558,6 +7581,11 @@
             prestigeWhiteholeSaveGems: true,
             prestigeWhiteholeMinMass: 8,
             prestigeAscensionPillar: true,
+            // Opt-in mode; existing settings retain original semantics.
+            prestigePillarFiveMode: false,
+            prestigePillarFiveFastMAD: false,
+            prestigePillarFiveAutoRoster: false,
+            pillarDynamicVault: false,
             prestigeDemonicFloor: 100,
             prestigeDemonicPotential: 0.6,
             prestigeDemonicBomb: false,
@@ -8132,6 +8160,7 @@
             fleetOuterShips: "custom",
             fleetExploreTau: true,
             fleetMaxCover: true,
+            fleetDynamicCap: false,
             fleetEmbassyKnowledge: 6000000,
             fleetAlienGiftKnowledge: 6500000,
             fleetAlien2Knowledge: 8000000,
@@ -8529,6 +8558,13 @@
             return;
         }
 
+        if (settings.prestigePillarFiveMode && settings.prestigePillarFiveAutoRoster && settings.prestigeType === "ascension" &&
+            state.evolutionTarget === null) {
+            const selection = pillarCampaignSelection();
+            if (!selection.next) return; // Never fall through to arbitrary custom/ent race if blocked.
+            state.evolutionTarget = races[selection.next];
+            GameLog.logSuccess("special", `五星立柱：下一个种族 ${state.evolutionTarget.name}`, ['progress']);
+        }
         if (state.evolutionTarget === null) {
             loadQueuedSettings();
 
@@ -8957,6 +8993,41 @@
     }
 
     // --- 科学家按知识需求 ---
+    function pillarVaultStatus() {
+        const vault = buildings.RuinsVault;
+        if (!settings.pillarDynamicVault || settings.prestigeType !== "ascension" ||
+            !settings.prestigeAscensionPillar || !vault.isUnlocked() || vault.count !== 1 ||
+            (settings.prestigePillarFiveMode && game.global.pillars[game.global.race.species]===5)) return null;
+        const cost = vault.cost.Orichalcum;
+        const ore = resources.Orichalcum;
+        if (!Number.isFinite(cost) || cost <= 0 || !ore.isUnlocked()) return null;
+        const production = Math.max(0, ore.rateOfChange || 0);
+        // Limit early reservation to 5% of true cost; keep default 1/60 margin at low production.
+        const lead = Math.min(cost * 0.05, Math.max(cost / 60, production * 30));
+        const threshold = Math.max(0, cost - lead);
+        const capacityOK = vault.isAffordable(true);
+        return {cost, quantity:ore.currentQuantity, capacity:ore.maxQuantity, production, threshold,
+            capacityOK, ready:capacityOK && ore.currentQuantity >= threshold,
+            needStorage:!capacityOK && Object.entries(vault.cost).some(([id,v]) => {
+                const r=resources[id];
+                return r && r.autoStorageEnabled && r.maxQuantity < v &&
+                    (r.currentQuantity >= r.maxQuantity*0.75 || (r.rateOfChange > 0 && (r.maxQuantity-r.currentQuantity)/r.rateOfChange <= 120));
+            })};
+    }
+    function pillarVaultReady() {
+        if (!buildings.RuinsVault.isUnlocked() ||
+            (settings.prestigePillarFiveMode && game.global.pillars[game.global.race.species]===5)) return false;
+        if (buildings.RuinsVault.count === 0) return true;
+        if (buildings.RuinsVault.count !== 1) return false;
+        if (!settings.pillarDynamicVault) return resources.Orichalcum.currentQuantity >= 29500000;
+        return !!pillarVaultStatus()?.ready;
+    }
+    function pillarAutomationDiagnostics() {
+        return {rank:game.global.pillars[game.global.race.species] ?? 0,
+            fiveMode:settings.prestigePillarFiveMode, fastMAD:!!(settings.prestigePillarFiveMode && settings.prestigePillarFiveFastMAD && canFastPillarMAD()), campaign:pillarCampaignSelection(),
+            vault:pillarVaultStatus(), fleet:fleetCapStatus(), triggers:TriggerManager.diagnosticRows.slice()};
+    }
+
     function getKnowledgeDemand() {
         let need = state.knowledgeRequiredByTechs || 0;
         let gift = document.getElementById("tech-xeno_gift");
@@ -11357,9 +11428,9 @@
         );
     }
 
-    function logPrestige() {
+    function logPrestige(resetType = settings.prestigeType) {
         var placeholders = {};
-        placeholders.resetType = prestigeTypes.find(prest => prest.val === settings.prestigeType).label;
+        placeholders.resetType = prestigeTypes.find(prest => prest.val === resetType).label;
         placeholders.timeStamp = game.global.stats.days;
         placeholders.species = game.global.race.species.charAt(0).toUpperCase() + game.global.race.species.slice(1);
 
@@ -11429,6 +11500,19 @@
                     ["tech-protocol66", "tech-protocol66a"].forEach(id => techIds[id].click());
                 });
             case 'ascension':
+                if (settings.prestigePillarFiveMode && settings.prestigePillarFiveAutoRoster &&
+                    game.global.pillars[game.global.race.species] === 5 && !pillarCampaignSelection().next) return;
+                if (settings.prestigePillarFiveMode && settings.prestigePillarFiveFastMAD && canFastPillarMAD()) {
+                    const mad = getVueById("mad");
+                    return tryReset(!!mad?.display && haveTech("mad"), () => {
+                        if (mad.armed) mad.arm();
+                        if (!mad.armed) {
+                            state.goal = "GameOverMan";
+                            logPrestige("mad");
+                            mad.launch();
+                        }
+                    });
+                }
                 if (game.global.race['witch_hunter']) {
                     return tryReset(isWitchAscensionPrestigeAvailable(), () => {
                         KeyManager.set(false, false, false);
@@ -11522,8 +11606,48 @@
         return buildings.SpireTower.count > settings.prestigeDemonicFloor && resetTech.isUnlocked() && resetTech.isAffordable();
     }
 
+    // Exact roster for the supported custom build. Explicitly refuse unknown/missing keys.
+    const pillarCampaignRoster = ["human","elven","orc","cath","wolven","vulpine","centaur","rhinotaur","capybara","kobold","goblin","gnome","ogre","cyclops","troll","tortoisan","gecko","slitheryn","arraak","pterodacti","dracnid","entish","cacti","pinguicula","sporgar","shroomi","moldling","mantis","scorpid","antid","sharkin","octigoran","dryad","satyr","phoenix","salamander","yeti","wendigo","tuskin","kamel","balorg","imp","seraph","unicorn","synth","nano","ghast","shoggoth","dwarf","raccoon","lichen","wyvern","beholder","djinn","narwhal","bombardier","nephilim","hellspawn","junker","sludge","ultra_sludge","custom","hybrid"];
+    function pillarCampaignSelection() {
+        const remaining = pillarCampaignRoster.filter(id=>(game.global.pillars[id]??0)<5);
+        const enabled = settings.prestigePillarFiveMode && settings.prestigePillarFiveAutoRoster && settings.prestigeType === "ascension";
+        if (!enabled) return {enabled:false,next:null,remaining,reason:"未启用"};
+        if (!remaining.length) return {enabled:true,next:null,remaining,reason:"63族全部五星"};
+        if (!settings.autoEvolution || settings.evolutionQueueEnabled ||
+            !["plasmid","crispr","trade","craft"].every(k=>settings["challenge_"+k]) ||
+            ["junker","sludge","ultra_sludge","warlord"].some(k=>settings["challenge_"+k])) {
+            return {enabled:true,next:null,remaining,reason:"确认自动进化、禁用进化队列与特殊挑战、启用四项标准挑战"};
+        }
+        const missing = pillarCampaignRoster.filter(id=>!races[id]);
+        if (missing.length) return {enabled:true,next:null,remaining,reason:"当前游戏种族名单不匹配",missing};
+        const normal = remaining.filter(id=>!["sludge","ultra_sludge","junker","hellspawn"].includes(id));
+        // Special challenge selection/reset is intentionally manual until end-to-end regression passes.
+        if (!normal.length) return {enabled:true,next:null,remaining,reason:"剩余特殊挑战种族，需单独确认路线"};
+        const eligible = normal.filter(id=>races[id].getHabitability() > 0);
+        eligible.sort((a,b)=>(game.global.pillars[a]??0)-(game.global.pillars[b]??0)||pillarCampaignRoster.indexOf(a)-pillarCampaignRoster.indexOf(b));
+        return {enabled:true,next:eligible[0]??null,remaining,reason:eligible.length?"":"目前星球暂无可进化的剩余普通种族"};
+    }
+
+    function canFastPillarMAD() {
+        const r = game.global.race;
+        // Do not silently use MAD on special scenarios, or repeat the same chosen race.
+        const target = settings.prestigePillarFiveAutoRoster ? pillarCampaignSelection().next : settings.userEvolutionTarget;
+        return game.global.pillars[r.species] === 5 && !!r.ascended &&
+            ["no_plasmid","no_crispr","no_trade","no_craft"].every(k => r[k] === 1 || r[k] === true) &&
+            !["sludge","ultra_sludge","junker","hellspawn"].includes(r.species) &&
+            !["sludge","ultra_sludge","cataclysm","truepath","warlord","witch_hunter","fasting","orbit_decay","orbit_decayed",
+                "joyless","steelen","decay","emfield","inflation","gravity_well","junker","banana","lone_survivor","weak_mastery"].some(k => r[k] || settings["challenge_"+k]) &&
+            settings.autoEvolution && !settings.evolutionQueueEnabled &&
+            target !== "auto" && target !== r.species && !!races[target] &&
+            (game.global.pillars[target] ?? 0) < 5 && races[target].getHabitability() > 0 &&
+            haveTech("mad") && !!getVueById("mad")?.display;
+    }
+
     function isPillarFinished() {
         let speciesPillarLevel = game.global.pillars[game.global.race.species];
+        if (settings.prestigeType === "ascension" && settings.prestigePillarFiveMode) {
+            return speciesPillarLevel === 5;
+        }
         let canPillar = !speciesPillarLevel && resources.Harmony.currentQuantity >= 1 && game.global.race.universe !== 'micro';
         let canUpgrade = speciesPillarLevel && speciesPillarLevel < game.alevel() && game.global.race.universe !== 'micro';
         // Always consider pillared if user doesn't want to wait for pillar, OR can't pillar + can't upgrade existing pillar
@@ -12991,6 +13115,7 @@
         addList([{cost: resOverflow, isList: true}]);
         addList(state.queuedTargetsAll);
         addList(state.triggerTargets);
+        if (pillarVaultStatus()?.needStorage) addList([buildings.RuinsVault]);
         if (settings.autoFleet && FleetManagerOuter.nextShipExpandable && settings.prioritizeOuterFleet !== "ignore") {
             addList([{cost: FleetManagerOuter.nextShipCost}]);
         }
@@ -13434,11 +13559,9 @@
             (game.global.race['ocular_power'] && game.global.race?.ocularPowerConfig?.f ? 1 - (traitVal('ocular_power', 1) / 500) : 1)
     }
 
-    function autoFleet() {
-        if (!FleetManager.initFleet()) {
-            return;
-        }
-        let def = game.global.galaxy.defense;
+    function calculateAndromedaFleetPlan() {
+        let def = game.global.galaxy?.defense;
+        if (!game.global.tech.piracy || !def) return null;
 
         // Init our current state
         let allRegions = [
@@ -13529,14 +13652,8 @@
                 assault = {ships: allFleets.map(ship => ship.count), region: "gxy_alien2", mission: buildings.Alien2Mission};
             }
         }
-        if (assault) {
-            // Unassign all ships from where there're assigned currently
-            Object.entries(def).forEach(([region, assigned]) => Object.entries(assigned).forEach(([ship, count]) => FleetManager.subShip(region, ship, count)));
-            // Assign to target region
-            allFleets.forEach((ship, idx) => FleetManager.addShip(assault.region, ship.name, assault.ships[idx]));
-            assault.mission.click();
-            return; // We're done for now; lot of data was invalidated during attack, we'll manage remaining ships in next tick
-        }
+        const missionPending = (buildings.ChthonianMission.isUnlocked() && settings.fleetChthonianLoses !== "ignore") || buildings.Alien2Mission.isUnlocked();
+        if (assault) return {allRegions, allFleets, assault, missionPending};
 
         let regionsToProtect = allRegions.filter(region => region.useful && region.piracy - region.armada > 0);
 
@@ -13639,6 +13756,51 @@
             allFleets.forEach(ship => allRegions[2].assigned[ship.name] += ship.count);
         }
 
+        const coverage = allRegions.filter(r => r.useful).map(r => {
+            const power = r.armada + allFleets.reduce((total,s) => total + r.assigned[s.name] * s.power, 0);
+            return {name:r.name, requirement:r.piracy, planned:power, full:power >= r.piracy};
+        });
+        return {allRegions, allFleets, assault:null, coverage, missionPending};
+    }
+
+    const fleetCapHullIds = new Set(["scout_ship","corvette_ship","frigate_ship","cruiser_ship","dreadnought"]);
+    let fleetCapCacheTick = -1, fleetCapCache = null;
+    function fleetCapStatus() {
+        if (!settings.fleetDynamicCap || !settings.autoFleet || !settings.fleetMaxCover ||
+            game.global.race.truepath || (game.global.tech.xeno ?? 0) < 4 || !getVueById("fleet")) return null;
+        // Same physical fleet and same selectable mission logic as autoFleet; never infer from raw total power.
+        if (fleetCapCacheTick !== state.scriptTick) {
+            fleetCapCacheTick = state.scriptTick;
+            let p = null;
+            try { p = calculateAndromedaFleetPlan(); } catch (e) { /* UI/state incomplete: fail open */ }
+            fleetCapCache = p && {
+                cap: !!p.assault || (!p.missionPending && p.coverage?.length > 0 && p.coverage.every(r=>r.full)),
+                missionPending: p.missionPending,
+                assault: p.assault ? {region:p.assault.region, ships:p.assault.ships} : null,
+                coverage: p.coverage ?? [],
+                crewDemand: getTotalCrewDemand(),
+                crewLimit: Math.floor(Math.max(0, Number(resources.Population.instance?.amount)||0)*Math.max(0,Number(settings.fleetCrewMaxPercent)||0)/100)
+            };
+        }
+        return fleetCapCache;
+    }
+    function fleetCapBlocks(building) {
+        return building?._tab === "galaxy" && fleetCapHullIds.has(building._id) && !!fleetCapStatus()?.cap;
+    }
+
+    function autoFleet() {
+        if (!FleetManager.initFleet()) return;
+        const plan = calculateAndromedaFleetPlan();
+        if (!plan) return;
+        const {allRegions,allFleets,assault} = plan;
+        let def = game.global.galaxy.defense;
+        if (assault) {
+            // Original real game interactions unchanged.
+            Object.entries(def).forEach(([region, assigned]) => Object.entries(assigned).forEach(([ship, count]) => FleetManager.subShip(region, ship, count)));
+            allFleets.forEach((ship, idx) => FleetManager.addShip(assault.region, ship.name, assault.ships[idx]));
+            assault.mission.click();
+            return;
+        }
         let shipDeltas = allRegions.map(region => Object.entries(region.assigned).map(([ship, count]) => [ship, count - def[region.name][ship]]));
 
         shipDeltas.forEach((ships, region) => ships.forEach(([ship, delta]) => delta < 0 && FleetManager.subShip(allRegions[region].name, ship, delta * -1)));
@@ -14198,7 +14360,7 @@
         state.evoCheckNeeded = false;
 
         let needReset = false;
-        if (settings.autoEvolution && settings.evolutionBackup) {
+        if (settings.autoEvolution && settings.evolutionBackup && !(settings.prestigePillarFiveMode && settings.prestigePillarFiveAutoRoster && settings.prestigeType === "ascension")) {
             // Sludge and Valdi can't be evolved at random, only intentionally
             if (!["junker", "sludge", "ultra_sludge", "hellspawn"].includes(game.global.race.species)) {
                 if (settings.userEvolutionTarget === "auto") {
@@ -15010,6 +15172,7 @@
 
         // Apply overrides
         Object.assign(settings, settingsRaw, overrides);
+        if (settings.prestigeType === "ascension" && settings.prestigePillarFiveMode) settings.prestigeAscensionPillar = true;
 
         // Xor lists
         for (let key in xorLists) {
@@ -15223,6 +15386,7 @@
             }
         }
         game = win.evolve;
+        win.EAOptDiagnostics = () => pillarAutomationDiagnostics();
 
         // Check if game exposing anything
         if (!game) {
@@ -16104,6 +16268,7 @@
         Boolean: { fn: (v) => v, arg: "boolean", def: false, desc: "Returns boolean" },
         SettingDefault: { fn: (s) => settingsRaw[s], arg: "string", def: "masterScriptToggle", desc: "Returns default value of setting, types varies" },
         SettingCurrent: { fn: (s) => settings[s], arg: "string", def: "masterScriptToggle", desc: "Returns current value of setting, types varies" },
+        PillarVaultReady: { fn: () => Number(pillarVaultReady()), arg: "string", def: "", desc: "Second vault ready according to actual adjusted resource cost, current capacity and production" },
         Eval: { fn: (s) => fastEval(s), arg: "string", def: "Math.PI", desc: "Returns result of evaluating code" },
         BuildingCost: { fn: (id) => { let [b, r] = id.split("."); return buildingIds[b].cost[r] ?? 0; }, ...argType.building_cost, desc: "Return material cost of building as number\n(Due to technical limitations some options might not appear in list until you unlock corresponding building in game)" },
         BuildingUnlocked: { fn: (b) => buildingIds[b].isUnlocked(), ...argType.building, desc: "Return true when building is unlocked" },
@@ -16908,6 +17073,10 @@
 
         addSettingsHeader1(currentNode, "Ascension");
         addSettingsToggle(currentNode, "prestigeAscensionPillar", "Wait for Pillar", "Wait for Pillar before ascending, unless it was done earlier");
+        addSettingsToggle(currentNode, "prestigePillarFiveMode", "五星立柱专用模式", "仅飞升路线：实际立柱达到五星才允许重置。普通重置前必须验证星级，未达五星继续常规科研及建柱。");
+        addSettingsToggle(currentNode, "prestigePillarFiveAutoRoster", "自动选择下一未五星种族（实验）", "仅开启五星立柱模式、自动进化、禁用进化队列且四挑战均启用时生效。按本改版63族名单选择可进化的普通种族；剩余特殊挑战种族需要手动选择路线；全部完成后停止重置。");
+        addSettingsToggle(currentNode, "prestigePillarFiveFastMAD", "五星后核爆快速换族（可选）", "仅开启五星立柱模式、满足四挑战、既往飞升且当前允许核爆、已选不同下一个种族时执行；其他情况继续普通飞升。会跳过本轮飞升奖励。");
+        addSettingsToggle(currentNode, "pillarDynamicVault", "按实际宝库成本动态预留", "配套触发器使用 PillarVaultReady；根据当前折扣成本、产量及库存确定第二段宝库预约，容量不足时优先分配已有仓储。");
 
         addSettingsHeader1(currentNode, "Demonic Infusion");
         addSettingsNumber(currentNode, "prestigeDemonicFloor", "Minimum spire floor for reset", "Perform reset after climbing up to this spire floor");
@@ -17318,6 +17487,14 @@
 
         currentNode.append('<div style="margin-top: 10px;"><button id="script_trigger_add" class="button">Add New Trigger</button></div>');
         $("#script_trigger_add").on("click", addTriggerSetting);
+        const diagButton = $('<button class="button" style="margin-top:8px">执行顺序与卡点诊断</button>');
+        currentNode.append(diagButton);
+        addSettingsToggle(currentNode, "triggerStrictOrder", "链式触发器依实际表格顺序", "按上一行实际触发器完成状态判断，不再依赖可能过时的 priority 数字；现有列表不自动重排。");
+        diagButton.on("click", () => {
+            const d = pillarAutomationDiagnostics();
+            const report = d.triggers.map(t=>`#${t.index} [ID ${t.seq} / priority ${t.priority}] ${t.actionId}: ${t.reason}`).join("\n");
+            win.prompt("诊断快照（实际顺序为数组/表格顺序，不自动重排；链式触发器原语义保留）", report);
+        });
 
         currentNode.append(`
           <table style="width:100%">
@@ -17873,6 +18050,7 @@
         addStandardHeading(currentNode, "Andromeda");
         addSettingsToggle(currentNode, "fleetCrewLimit", "限制仙女座民用船员（zh.13）", "仙女座舰船（侦察舰、护卫舰、货船、超级货船、武装采矿船等）每艘都要从默认岗位抽平民当船员。开启后：船员总需求达到人口的下述比例时不再自动建造这类舰船，并按建筑优先级（列表靠下的先关）关停超出的经济船（货船、超级货船、钋矿船、拾荒船等不带军事船员的船）；战舰只停止新建、不会被关停，以免海盗压制失效。不需要开启自动舰队。");
         addSettingsNumber(currentNode, "fleetCrewMaxPercent", "船员最多占人口百分比", "默认 40。所有民用船员舰船的总船员需求（含未开启的）超过此比例就不再新建；已开启的经济船超出时会被关停");
+        addSettingsToggle(currentNode, "fleetDynamicCap", "按可出征方案与实际防御动态限制战舰", "自动舰队已找到真实进攻方案或当前重要星系全部覆盖时暂停自动建造及建造触发器；战力不足时自动恢复。不会强制关停现有舰船，手动队列不受影响。");
         addSettingsToggle(currentNode, "fleetMaxCover", "Maximize protection of prioritized systems", "Adjusts ships distribution to fully supress piracy in prioritized regions. Some potential defense will be wasted, as it will use big ships to cover small holes, when it doesn't have anything fitting better. This option is not required: all your dreadnoughts still will be used even without this option.");
         addSettingsNumber(currentNode, "fleetEmbassyKnowledge", "Minimum knowledge for Embassy", "Building Embassy increases maximum piracy up to 100, script won't Auto Build it until this knowledge cap is reached.");
         addSettingsNumber(currentNode, "fleetAlienGiftKnowledge", "Minimum knowledge for Alien Gift", "Researching Alien Gift increases maximum piracy up to 250, script won't Auto Research it until this knowledge cap is reached.");
